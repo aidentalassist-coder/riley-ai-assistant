@@ -37,8 +37,13 @@ export default function Appointments() {
 
       unsubscribeSnap = onSnapshot(q, (snapshot) => {
         const fetchedApts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
-        // Sort in-memory instead of Firestore orderBy to avoid missing index errors
-        fetchedApts.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        // Sort by scheduled appointment date descending
+        fetchedApts.sort((a, b) => {
+          const dateA = new Date(`${a.date} ${a.time}`).getTime();
+          const dateB = new Date(`${b.date} ${b.time}`).getTime();
+          if (dateA !== dateB) return dateB - dateA;
+          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        });
         setAppointments(fetchedApts);
       });
     });
@@ -192,15 +197,20 @@ export default function Appointments() {
                 </span>
               </div>
               
-              <div style={{ display: 'flex', gap: '16px', color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: apt.status === 'rejected' ? '12px' : '0' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '16px', color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: apt.status === 'rejected' ? '12px' : '0' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Calendar size={16} />
+                  <Calendar size={14} />
                   {apt.date}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <Clock size={16} />
+                  <Clock size={14} />
                   {apt.time}
                 </div>
+                {apt.createdAt && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', opacity: 0.7 }}>
+                     • Booked on {new Date(apt.createdAt).toLocaleDateString()}
+                  </div>
+                )}
               </div>
 
               {apt.status === 'rejected' && apt.rejectionReason && (

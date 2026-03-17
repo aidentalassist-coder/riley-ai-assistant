@@ -39,7 +39,7 @@ export default function Home() {
           const sessions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
           // Sort in-memory instead of firestore orderBy
           sessions.sort((a: any, b: any) => 
-            new Date(b.startTime).getTime() - new Date(a.startTime).getTime()
+            new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime()
           );
           setRecentSessions(sessions.slice(0, 3));
         });

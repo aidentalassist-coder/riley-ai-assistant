@@ -18,12 +18,12 @@ export default function History() {
       if (filterId) {
         const q = query(
           collection(db, 'sessions'),
-          where('userId', '==', filterId),
-          orderBy('startTime', 'desc')
+          where('userId', '==', filterId)
         );
         
         const unsubscribe = onSnapshot(q, (snapshot) => {
-          const fetchedSessions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+          const fetchedSessions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+          fetchedSessions.sort((a, b) => new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime());
           setSessions(fetchedSessions);
         });
         return () => unsubscribe();

@@ -4,7 +4,7 @@ import {
   Activity, Settings, Link, Mail, Database, BookOpen, Trash2, LogOut, 
   Download, Check, X, Shield, Terminal, ArrowLeft, RefreshCw, Calendar, 
   MessageSquare, AlertTriangle, Save, CheckCircle, XCircle, FileText, Plus,
-  Lock
+  Lock, Menu
 } from 'lucide-react';
 import BottomNav from '../components/BottomNav';
 import { motion, AnimatePresence } from 'motion/react';
@@ -43,6 +43,14 @@ export default function Admin() {
   const [rejectModal, setRejectModal] = useState({ show: false, id: '', reason: '' });
   const [filter, setFilter] = useState('all');
   const [isSaving, setIsSaving] = useState(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   useEffect(() => {
     const loadVoices = () => {
@@ -125,14 +133,24 @@ export default function Admin() {
 
       // Load sessions
       const unsubscribeSessions = onSnapshot(collection(db, 'sessions'), (snapshot) => {
-        setSessions(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+        const sorted = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as any));
+        sorted.sort((a, b) => new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime());
+        setSessions(sorted);
       }, (error) => {
         console.error("Session snapshot error:", error);
       });
 
       // Load appointments
       const unsubscribeAppointments = onSnapshot(collection(db, 'appointments'), (snapshot) => {
-        setAppointments(snapshot.docs.map(d => ({ id: d.id, ...d.data() })));
+        const sorted = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as any));
+        // Sort primarily by scheduled appointment date, then by creation time
+        sorted.sort((a, b) => {
+          const dateA = new Date(`${a.date} ${a.time}`).getTime();
+          const dateB = new Date(`${b.date} ${b.time}`).getTime();
+          if (dateA !== dateB) return dateB - dateA;
+          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+        });
+        setAppointments(sorted);
       }, (error) => {
         console.error("Appointments snapshot error:", error);
       });
@@ -444,51 +462,97 @@ export default function Admin() {
   }
 
   return (
-    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      {/* Sidebar */}
-      <aside className="glass-card" style={{ width: '250px', borderRadius: 0, borderTop: 'none', borderBottom: 'none', borderLeft: 'none', display: 'flex', flexDirection: 'column', padding: '24px 0' }}>
-        <div style={{ padding: '0 24px', marginBottom: '32px' }}>
-          <h2 style={{ fontSize: '1.2rem', color: 'var(--accent-primary)' }}>Riley Admin</h2>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Wellness Partners</p>
-        </div>
-
-        <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
-          {[
-            { id: 'overview', icon: Activity, label: 'Overview' },
-            { id: 'appointments', icon: Calendar, label: 'Appointments' }, // Changed icon to Calendar
-            { id: 'config', icon: Settings, label: 'AI Configuration' },
-            { id: 'google', icon: Link, label: 'Google Integration' },
-            { id: 'email', icon: Mail, label: 'Email Config' },
-            { id: 'knowledge', icon: Database, label: 'Knowledge Base' },
-            { id: 'examples', icon: MessageSquare, label: 'Example Q&A' },
-            { id: 'health', icon: Activity, label: 'System Health' },
-            { id: 'danger', icon: AlertTriangle, label: 'Danger Zone' },
-          ].map(item => (
-            <button 
-              key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              style={{ 
-                display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 24px',
-                background: activeTab === item.id ? 'rgba(170, 255, 0, 0.1)' : 'transparent',
-                color: activeTab === item.id ? 'var(--accent-primary)' : 'var(--text-muted)',
-                borderRight: activeTab === item.id ? '3px solid var(--accent-primary)' : '3px solid transparent',
-                textAlign: 'left', width: '100%'
-              }}
-            >
-              <item.icon size={20} /> {item.label}
-            </button>
-          ))}
-        </nav>
-
-        <div style={{ padding: '24px' }}>
-          <button onClick={() => navigate('/')} style={{ display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--text-muted)' }}>
-            <LogOut size={20} /> Exit Admin
+    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', flexDirection: isMobile ? 'column' : 'row' }}>
+      {/* Mobile Top Bar */}
+      {isMobile && (
+        <header className="glass-card" style={{ padding: '16px 24px', borderRadius: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', zIndex: 110, borderTop: 'none', borderLeft: 'none', borderRight: 'none' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <h2 style={{ fontSize: '1.1rem', color: 'var(--accent-primary)', margin: 0 }}>Riley Admin</h2>
+          </div>
+          <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="icon-btn">
+            {isSidebarOpen ? <X size={24} /> : <Menu size={24} />}
           </button>
-        </div>
-      </aside>
+        </header>
+      )}
+
+      {/* Sidebar */}
+      <AnimatePresence>
+        {(isSidebarOpen || !isMobile) && (
+          <motion.aside 
+            initial={isMobile ? { x: -300 } : false}
+            animate={{ x: 0 }}
+            exit={isMobile ? { x: -300 } : false}
+            transition={{ type: 'spring', damping: 25, stiffness: 200 }}
+            className="glass-card" 
+            style={{ 
+              width: isMobile ? '280px' : '250px', 
+              borderRadius: 0, 
+              borderTop: 'none', borderBottom: 'none', borderLeft: 'none', 
+              display: 'flex', flexDirection: 'column', padding: '24px 0',
+              position: isMobile ? 'fixed' : 'relative',
+              top: 0, left: 0, height: '100vh',
+              zIndex: 120,
+              background: 'var(--bg-base)',
+            }}
+          >
+            <div style={{ padding: '0 24px', marginBottom: '32px' }}>
+              <h2 style={{ fontSize: '1.2rem', color: 'var(--accent-primary)' }}>Riley Admin</h2>
+              <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Wellness Partners</p>
+            </div>
+
+            <nav style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: 1, overflowY: 'auto' }}>
+              {[
+                { id: 'overview', icon: Activity, label: 'Overview' },
+                { id: 'appointments', icon: Calendar, label: 'Appointments' },
+                { id: 'config', icon: Settings, label: 'AI Configuration' },
+                { id: 'google', icon: Link, label: 'Google Integration' },
+                { id: 'email', icon: Mail, label: 'Email Config' },
+                { id: 'knowledge', icon: Database, label: 'Knowledge Base' },
+                { id: 'examples', icon: MessageSquare, label: 'Example Q&A' },
+                { id: 'health', icon: Activity, label: 'System Health' },
+                { id: 'danger', icon: AlertTriangle, label: 'Danger Zone' },
+              ].map(item => (
+                <button 
+                  key={item.id}
+                  onClick={() => { setActiveTab(item.id); if (isMobile) setIsSidebarOpen(false); }}
+                  style={{ 
+                    display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 24px',
+                    background: activeTab === item.id ? 'rgba(170, 255, 0, 0.1)' : 'transparent',
+                    color: activeTab === item.id ? 'var(--accent-primary)' : 'var(--text-muted)',
+                    borderRight: activeTab === item.id ? '3px solid var(--accent-primary)' : '3px solid transparent',
+                    textAlign: 'left', width: '100%'
+                  }}
+                >
+                  <item.icon size={20} /> {item.label}
+                </button>
+              ))}
+            </nav>
+
+            <div style={{ padding: '24px' }}>
+              <button 
+                onClick={() => navigate('/')} 
+                style={{ display: 'flex', alignItems: 'center', gap: '12px', color: 'var(--text-muted)', width: '100%' }}
+              >
+                <LogOut size={20} /> Exit Admin
+              </button>
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* Overlay for mobile */}
+      {isMobile && isSidebarOpen && (
+        <motion.div 
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => setIsSidebarOpen(false)}
+          style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.5)', zIndex: 115, backdropFilter: 'blur(4px)' }}
+        />
+      )}
 
       {/* Main Content */}
-      <main style={{ flex: 1, overflowY: 'auto', padding: '40px' }}>
+      <main style={{ flex: 1, overflowY: 'auto', padding: isMobile ? '24px' : '40px' }}>
         {toast && (
           <motion.div 
             initial={{ y: -50, opacity: 0 }}
@@ -501,8 +565,8 @@ export default function Admin() {
 
         {activeTab === 'overview' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <h1 style={{ fontSize: '2rem', marginBottom: '32px' }}>Overview</h1>
-            <div className="grid-bento" style={{ gridTemplateColumns: 'repeat(3, 1fr)', marginBottom: '40px' }}>
+            <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem', marginBottom: '32px' }}>Overview</h1>
+            <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : 'repeat(3, 1fr)', marginBottom: '40px' }}>
               <div className="glass-card" style={{ padding: '24px' }}>
                 <h3 style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '8px' }}>Total Sessions</h3>
                 <p style={{ fontSize: '2.5rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{sessions.length}</p>
@@ -612,8 +676,12 @@ export default function Admin() {
                         <p style={{ fontWeight: 500 }}>{apt.reason}</p>
                       </div>
                       <div>
-                        <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>DATE & TIME</label>
+                        <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>APPOINTMENT DATE</label>
                         <p style={{ fontWeight: 500 }}>{apt.date} at {apt.time}</p>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'block', marginBottom: '4px' }}>REGISTERED ON</label>
+                        <p style={{ fontWeight: 500 }}>{apt.createdAt ? new Date(apt.createdAt).toLocaleDateString() : 'N/A'}</p>
                       </div>
                     </div>
 
@@ -692,7 +760,7 @@ export default function Admin() {
               </div>
               <div style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '24px' }}>
                 <label style={{ display: 'block', marginBottom: '16px', color: 'var(--text-muted)' }}>AI Chat Engine</label>
-                <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+                <div style={{ display: 'flex', gap: '12px', marginBottom: '24px', flexDirection: isMobile ? 'column' : 'row' }}>
                   <button 
                     onClick={() => setConfig({...config, aiProvider: 'openrouter'})}
                     className={`pill-btn ${config.aiProvider === 'openrouter' ? 'active' : ''}`}
@@ -747,12 +815,12 @@ export default function Admin() {
                   The selected provider will handle all AI chat responses. Make sure to provide the correct key for the active provider.
                 </p>
 
-                <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', gap: '16px' }}>
+                <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--glass-border)', display: 'flex', alignItems: isMobile ? 'flex-start' : 'center', gap: '16px', flexDirection: isMobile ? 'column' : 'row' }}>
                   <button 
                     onClick={testAI}
                     disabled={isTesting.ai}
                     className="pill-btn"
-                    style={{ background: 'var(--glass-bg)', color: 'var(--text-white)', minWidth: '160px' }}
+                    style={{ background: 'var(--glass-bg)', color: 'var(--text-white)', minWidth: isMobile ? '100%' : '160px' }}
                   >
                     {isTesting.ai ? 'Testing...' : 'Test AI Connection'}
                   </button>
@@ -772,20 +840,20 @@ export default function Admin() {
 
         {activeTab === 'email' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <div className="flex-between" style={{ marginBottom: '32px' }}>
-              <h1 style={{ fontSize: '2rem' }}>Email Configuration</h1>
+            <div className="flex-between" style={{ marginBottom: '32px', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? '16px' : '0' }}>
+              <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem', margin: 0 }}>Email Configuration</h1>
               <button 
                 onClick={saveEmailConfig} 
                 className="pill-btn" 
-                style={{ gap: '8px', opacity: isSaving ? 0.7 : 1 }}
+                style={{ gap: '8px', opacity: isSaving ? 0.7 : 1, width: isMobile ? '100%' : 'auto' }}
                 disabled={isSaving}
               >
                 <Save size={18} /> {isSaving ? 'Saving...' : 'Save Settings'}
               </button>
             </div>
             
-            <div className="glass-card" style={{ padding: '32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              <div className="grid-bento" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <div className="glass-card" style={{ padding: isMobile ? '20px' : '32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
+              <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}>
                 <div>
                   <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Host</label>
                   <input 

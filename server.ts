@@ -4,8 +4,7 @@ import { createServer as createViteServer } from "vite";
 import nodemailer from "nodemailer";
 import path from "path";
 import { fileURLToPath } from "url";
-import { initializeApp } from "firebase/app";
-import { getFirestore, doc, getDoc, setDoc, collection, getDocs, query, where, addDoc } from "firebase/firestore";
+import admin from "firebase-admin";
 import fs from "fs";
 import { google } from "googleapis";
 import { DateTime } from "luxon";
@@ -29,14 +28,24 @@ try {
   const firebaseConfigPath = path.join(process.cwd(), 'firebase-applet-config.json');
   if (fs.existsSync(firebaseConfigPath)) {
     const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'));
-    const app = initializeApp(firebaseConfig);
-    db = getFirestore(app);
-    console.log("Firebase (Client SDK) initialized for server-side use");
+    
+    // Use Firebase Admin for server-side bypass of rules
+    if (!admin.apps.length) {
+      admin.initializeApp({
+        projectId: firebaseConfig.projectId,
+        credential: admin.credential.applicationDefault() // Fallback to ADC
+      });
+      // If we don't have ADC, we might need to use the JSON file but Admin needs a special format.
+      // For simplicity on Railway, often ADC or just projectID + Google Cloud Auth works if set up.
+      // Alternatively, we can use the client SDK with a service account but Admin is better.
+      console.log("Firebase Admin initialized with Project ID:", firebaseConfig.projectId);
+    }
+    db = admin.firestore();
   } else {
     console.warn("firebase-applet-config.json not found. Firestore will be unavailable on server.");
   }
 } catch (error) {
-  console.error("Firebase initialization failed:", error);
+  console.error("Firebase Admin initialization failed:", error);
 }
 // Google OAuth2 Config
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
@@ -53,10 +62,10 @@ const oauth2Client = new google.auth.OAuth2(
 async function getGoogleAuthClient() {
   if (!db) return null;
   try {
-    const oauthDoc = await getDoc(doc(db, 'settings', 'google_oauth'));
-    if (!oauthDoc.exists()) return null;
+    const oauthSnap = await db.collection('settings').doc('google_oauth').get();
+    if (!oauthSnap.exists) return null;
     
-    const tokens = oauthDoc.data();
+    const tokens = oauthSnap.data();
     const client = new google.auth.OAuth2(
       GOOGLE_CLIENT_ID,
       GOOGLE_CLIENT_SECRET,
@@ -70,9 +79,9 @@ async function getGoogleAuthClient() {
     });
 
     // Handle token refresh
-    client.on('tokens', async (newTokens) => {
+    client.on('tokens', async (newTokens: any) => {
       console.log("Saving refreshed Google tokens...");
-      await setDoc(doc(db, 'settings', 'google_oauth'), newTokens, { merge: true });
+      await db.collection('settings').doc('google_oauth').set(newTokens, { merge: true });
     });
 
     return client;
@@ -107,10 +116,10 @@ async function startServer() {
     try {
       if (!db) throw new Error("Firebase not initialized.");
       
-      const emailDoc = await getDoc(doc(db, 'config', 'email'));
-      if (emailDoc.exists()) {
+      const emailSnap = await db.collection('config').doc('email').get();
+      if (emailSnap.exists) {
         console.log("Config doc found in Firestore");
-        const data = emailDoc.data();
+        const data = emailSnap.data();
         if (data) {
           return res.json({
             ...data,
@@ -145,7 +154,7 @@ async function startServer() {
         updateData.pass = pass;
       }
       
-      await setDoc(doc(db, 'config', 'email'), updateData, { merge: true });
+      await db.collection('config').doc('email').set(updateData, { merge: true });
       console.log("SMTP config saved successfully to Firestore");
       res.json({ success: true });
     } catch (error: any) {
@@ -158,8 +167,8 @@ async function startServer() {
   const sendEmail = async ({ to, subject, text, type, data }: any) => {
     try {
       if (!db) throw new Error("Firebase not initialized.");
-      const configDoc = await getDoc(doc(db, 'config', 'email'));
-      const emailConfig = configDoc.exists() ? configDoc.data() : null;
+      const emailSnap = await db.collection('config').doc('email').get();
+      const emailConfig = emailSnap.exists ? emailSnap.data() : null;
 
       const host = emailConfig?.host || process.env.SMTP_HOST;
       const user = emailConfig?.user || process.env.SMTP_USER;
@@ -214,8 +223,8 @@ async function startServer() {
       if (pass === "********") {
         if (!db) throw new Error("Firebase not initialized. Cannot retrieve actual password.");
         console.log("Fetching password from DB...");
-        const configDoc = await getDoc(doc(db, 'config', 'email'));
-        actualPass = configDoc.exists() ? configDoc.data().pass : pass;
+        const emailSnap = await db.collection('config').doc('email').get();
+        actualPass = emailSnap.exists ? emailSnap.data().pass : pass;
       }
 
       const transporter = nodemailer.createTransport({
@@ -271,7 +280,7 @@ async function startServer() {
       const userInfo = await oauth2.userinfo.get();
 
       if (db) {
-        await setDoc(doc(db, 'settings', 'google_oauth'), {
+        await db.collection('settings').doc('google_oauth').set({
           ...tokens,
           connected_email: userInfo.data.email,
           updatedAt: new Date().toISOString()
@@ -288,9 +297,9 @@ async function startServer() {
   app.get("/api/google/status", async (req, res) => {
     try {
       if (!db) return res.json({ connected: false });
-      const oauthDoc = await getDoc(doc(db, 'settings', 'google_oauth'));
-      if (oauthDoc.exists()) {
-        const data = oauthDoc.data();
+      const oauthSnap = await db.collection('settings').doc('google_oauth').get();
+      if (oauthSnap.exists) {
+        const data = oauthSnap.data();
         return res.json({
           connected: true,
           email: data.connected_email
@@ -305,8 +314,7 @@ async function startServer() {
   app.post("/api/google/disconnect", async (req, res) => {
     try {
       if (db) {
-        await setDoc(doc(db, 'settings', 'google_oauth'), {});
-        // In practice, we might want to delete the doc or use deleteDoc
+        await db.collection('settings').doc('google_oauth').set({});
       }
       res.json({ success: true });
     } catch (error) {
@@ -317,8 +325,8 @@ async function startServer() {
   app.get("/api/google/config", async (req, res) => {
     try {
       if (!db) throw new Error("DB not initialized");
-      const configDoc = await getDoc(doc(db, 'settings', 'google_config'));
-      res.json(configDoc.exists() ? configDoc.data() : { sheet_id: '', calendar_id: '' });
+      const configSnap = await db.collection('settings').doc('google_config').get();
+      res.json(configSnap.exists ? configSnap.data() : { sheet_id: '', calendar_id: '' });
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch Google config" });
     }
@@ -327,7 +335,7 @@ async function startServer() {
   app.post("/api/google/config", async (req, res) => {
     try {
       if (!db) throw new Error("DB not initialized");
-      await setDoc(doc(db, 'settings', 'google_config'), req.body, { merge: true });
+      await db.collection('settings').doc('google_config').set(req.body, { merge: true });
       res.json({ success: true });
     } catch (error) {
       res.status(500).json({ error: "Failed to save Google config" });
@@ -343,23 +351,35 @@ async function startServer() {
 
     try {
       // 1. Conflict Validation - Firebase
-      const aptQuery = query(
-        collection(db, 'appointments'),
-        where('date', '==', date),
-        where('time', '==', time)
-      );
-      const existingApts = await getDocs(aptQuery);
+      const existingApts = await db.collection('appointments')
+        .where('date', '==', date)
+        .where('time', '==', time)
+        .get();
+
       if (!existingApts.empty) {
         return res.status(409).json({ error: "This time slot is already booked. Please choose another time." });
       }
 
-      const authClient = await getGoogleAuthClient();
-      const configDoc = await getDoc(doc(db, 'settings', 'google_config'));
-      const googleConfig = configDoc.exists() ? configDoc.data() : {};
+      logToFile(`[Booking] Starting booking for ${userEmail}`);
+      
+      let authClient;
+      try {
+        authClient = await getGoogleAuthClient();
+        if (!authClient) {
+          logToFile(`[Booking] getGoogleAuthClient returned null (missing tokens or client config)`);
+        }
+      } catch (authError: any) {
+        logToFile(`[Booking] getGoogleAuthClient ERROR: ${authError.message}`);
+        console.error("Auth Client Error:", authError);
+      }
+
+      const configSnap = await db.collection('settings').doc('google_config').get();
+      const googleConfig = configSnap.exists ? configSnap.data() : {};
+      logToFile(`[Booking] Google Config: ${JSON.stringify(googleConfig)}`);
+      
       const timezone = googleConfig.timezone || "Asia/Karachi";
 
       // 1.5 Parse Date & Time using Timezone
-      // We normalize the time string to handle formats like "10am", "2 PM", "14:00"
       const normalizedTime = time.toLowerCase().trim();
       let finalDateTime = DateTime.fromFormat(`${date} ${normalizedTime}`, "yyyy-MM-dd h:mm a", { zone: timezone });
       
@@ -373,23 +393,34 @@ async function startServer() {
         finalDateTime = DateTime.fromFormat(`${date} ${normalizedTime}`, "yyyy-MM-dd HH:mm", { zone: timezone });
       }
       
-      // If still invalid, we keep the original string for display but use start of day for ISO
       const eventStartISO = finalDateTime.isValid ? finalDateTime.toISO() : DateTime.fromISO(date, { zone: timezone }).toISO();
       const eventEndISO = finalDateTime.isValid ? finalDateTime.plus({ hours: 1 }).toISO() : DateTime.fromISO(date, { zone: timezone }).plus({ hours: 1 }).toISO();
 
+      logToFile(`[Booking] Proposed Slot: ${eventStartISO} to ${eventEndISO}`);
+
       // 2. Conflict Validation - Google Calendar
       if (authClient && googleConfig.calendar_id && eventStartISO && eventEndISO) {
-        const calendar = google.calendar({ version: 'v3', auth: authClient });
-        
-        const events = await calendar.events.list({
-          calendarId: googleConfig.calendar_id,
-          timeMin: eventStartISO,
-          timeMax: eventEndISO,
-          singleEvents: true
-        });
+        try {
+          const calendar = google.calendar({ version: 'v3', auth: authClient });
+          logToFile(`[Booking] Checking Google Calendar conflict...`);
+          const events = await calendar.events.list({
+            calendarId: googleConfig.calendar_id,
+            timeMin: eventStartISO,
+            timeMax: eventEndISO,
+            singleEvents: true
+          });
 
-        if (events.data.items && events.data.items.length > 0) {
-          return res.status(409).json({ error: "This time slot is already booked in Google Calendar. Please choose another time." });
+          if (events.data.items && events.data.items.length > 0) {
+            logToFile(`[Booking] CONFLICT: Slot already booked in Google Calendar`);
+            return res.status(409).json({ error: "This time slot is already booked in Google Calendar. Please choose another time." });
+          }
+        } catch (calError: any) {
+          logToFile(`[Booking] Google Calendar Error: ${calError.message}`);
+          console.error("Google Calendar Error:", calError);
+          // Special case for 'invalid_client' which often comes from Google SDK
+          if (calError.message.includes('invalid_client')) {
+            return res.status(500).json({ error: "Google Integration Error: invalid_client. Please check Admin Google settings." });
+          }
         }
       }
 
@@ -405,7 +436,7 @@ async function startServer() {
         status: 'pending',
         createdAt: new Date().toISOString()
       };
-      const docRef = await addDoc(collection(db, 'appointments'), appointmentData);
+      const docRef = await db.collection('appointments').add(appointmentData);
       const appointmentId = docRef.id;
 
       // 4. (Async) Save to Google Sheets & Calendar
@@ -562,9 +593,9 @@ async function startServer() {
     // Fetch config from Firestore
     if (db) {
       try {
-        const configDoc = await getDoc(doc(db, 'config', 'riley'));
-        if (configDoc.exists()) {
-          const dbConfig = configDoc.data();
+        const configSnap = await db.collection('config').doc('riley').get();
+        if (configSnap.exists) {
+          const dbConfig = configSnap.data();
           provider = dbConfig.aiProvider || 'openrouter';
           if (dbConfig.openrouter_key) key = dbConfig.openrouter_key;
           if (dbConfig.gemini_key) geminiKey = dbConfig.gemini_key;
