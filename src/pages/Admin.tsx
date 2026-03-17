@@ -34,7 +34,7 @@ export default function Admin() {
   const [examples, setExamples] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
-  const [emailConfig, setEmailConfig] = useState({ host: '', port: '587', user: '', pass: '', secure: false, brevo_api_key: '' });
+  const [emailConfig, setEmailConfig] = useState<any>({ host: '', port: '587', user: '', pass: '', secure: false, brevo_api_key: '' });
   const [toast, setToast] = useState('');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testResults, setTestResults] = useState({ smtp: '', firebase: '', google: '', ai: '' });
@@ -888,6 +888,28 @@ export default function Admin() {
                 <Save size={18} /> {isSaving ? 'Saving...' : 'Save Settings'}
               </button>
             </div>
+
+            {emailConfig.last_status === 'error' && (
+              <div style={{ marginBottom: '24px', padding: '16px', background: 'rgba(240, 82, 82, 0.1)', border: '1px solid var(--error)', borderRadius: '16px', color: 'var(--error)', fontSize: '0.9rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+                  <strong style={{ fontSize: '1rem' }}>⚠ Email Sending Failed</strong>
+                </div>
+                <p style={{ margin: 0 }}>{emailConfig.last_error}</p>
+                <div style={{ marginTop: '8px', fontSize: '0.75rem', opacity: 0.8 }}>
+                  Last failure: {new Date(emailConfig.last_error_at).toLocaleString()}
+                </div>
+              </div>
+            )}
+            {emailConfig.last_status === 'success' && (
+              <div style={{ marginBottom: '24px', padding: '16px', background: 'rgba(49, 196, 141, 0.1)', border: '1px solid var(--success)', borderRadius: '16px', color: 'var(--success)', fontSize: '0.9rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <strong style={{ fontSize: '1rem' }}>✓ Email System Active</strong>
+                </div>
+                <div style={{ marginTop: '4px', fontSize: '0.75rem', opacity: 0.8 }}>
+                  Last email sent successfully at {new Date(emailConfig.last_sent_at).toLocaleString()}
+                </div>
+              </div>
+            )}
             
             <div className="glass-card" style={{ padding: isMobile ? '20px' : '32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
               <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}>

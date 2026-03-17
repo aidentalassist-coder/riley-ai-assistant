@@ -215,12 +215,26 @@ async function startServer() {
       if (!response.ok) {
         const err = await response.json() as any;
         logToFile(`[Email Error] Brevo API error (${response.status}): ${JSON.stringify(err)}`);
+        
+        await db.collection('config').doc('email').set({
+          last_status: 'error',
+          last_error: err?.message || `Brevo API error: ${response.status}`,
+          last_error_at: new Date().toISOString()
+        }, { merge: true });
+
         throw new Error(err?.message || `Brevo API error: ${response.status}`);
       }
 
       const result = await response.json() as any;
       logToFile(`[Email] Sent via Brevo API: ${result.messageId}`);
       console.log(`[Email] Sent via Brevo API: ${result.messageId}`);
+      
+      await db.collection('config').doc('email').set({
+        last_status: 'success',
+        last_message_id: result.messageId,
+        last_sent_at: new Date().toISOString()
+      }, { merge: true });
+
       return { success: true, messageId: result.messageId };
     } catch (error: any) {
       console.error("[Email Error]", error.message);
