@@ -626,7 +626,7 @@ export default function Admin() {
 
         {activeTab === 'appointments' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <h1 style={{ fontSize: '2rem', marginBottom: '32px' }}>Appointments</h1>
+            <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem', marginBottom: '32px' }}>Appointments</h1>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
               <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '16px' }}>
                 <button 
@@ -706,7 +706,7 @@ export default function Admin() {
         {activeTab === 'config' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             <div className="flex-between" style={{ marginBottom: '32px' }}>
-              <h1 style={{ fontSize: '2rem' }}>AI Configuration</h1>
+              <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem' }}>AI Configuration</h1>
               <button 
                 onClick={saveConfig} 
                 className="pill-btn" 
@@ -734,7 +734,7 @@ export default function Admin() {
                   style={{ width: '100%', minHeight: '200px', fontFamily: 'var(--font-mono)', fontSize: '0.9rem' }}
                 />
               </div>
-              <div className="grid-bento" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}>
                 <div>
                   <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Voice Speed ({config.voiceSpeed}x)</label>
                   <input 
@@ -1054,9 +1054,9 @@ export default function Admin() {
 
         {activeTab === 'knowledge' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <div className="flex-between" style={{ marginBottom: '32px' }}>
-              <h1 style={{ fontSize: '2rem' }}>Knowledge Base</h1>
-              <button onClick={addKnowledge} className="pill-btn"><Plus size={18} /> Add Entry</button>
+            <div className="flex-between" style={{ marginBottom: '32px', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? '16px' : '0' }}>
+              <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem' }}>Knowledge Base</h1>
+              <button onClick={addKnowledge} className="pill-btn" style={{ width: isMobile ? '100%' : 'auto' }}><Plus size={18} /> Add Entry</button>
             </div>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -1094,9 +1094,9 @@ export default function Admin() {
 
         {activeTab === 'examples' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <div className="flex-between" style={{ marginBottom: '32px' }}>
-              <h1 style={{ fontSize: '2rem' }}>Example Q&A Pairs</h1>
-              <button onClick={addExample} className="pill-btn"><Plus size={18} /> Add Pair</button>
+            <div className="flex-between" style={{ marginBottom: '32px', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'flex-start' : 'center', gap: isMobile ? '16px' : '0' }}>
+              <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem' }}>Example Q&A Pairs</h1>
+              <button onClick={addExample} className="pill-btn" style={{ width: isMobile ? '100%' : 'auto' }}><Plus size={18} /> Add Pair</button>
             </div>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -1140,9 +1140,9 @@ export default function Admin() {
 
         {activeTab === 'health' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <h1 style={{ fontSize: '2rem', marginBottom: '32px' }}>System Health</h1>
+            <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem', marginBottom: '32px' }}>System Health</h1>
             
-            <div className="grid-bento" style={{ gridTemplateColumns: '1fr 1fr' }}>
+            <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}>
               <div className="glass-card" style={{ padding: '32px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '24px' }}>
                   <div style={{ background: 'rgba(170, 255, 0, 0.1)', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -1194,7 +1194,7 @@ export default function Admin() {
 
         {activeTab === 'danger' && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <h1 style={{ fontSize: '2rem', marginBottom: '32px', color: 'var(--error)' }}>Danger Zone</h1>
+            <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem', marginBottom: '32px', color: 'var(--error)' }}>Danger Zone</h1>
             
             <div className="glass-card" style={{ padding: '32px', border: '1px solid rgba(248, 113, 113, 0.2)' }}>
               <div className="flex-between" style={{ marginBottom: '24px' }}>
