@@ -52,11 +52,11 @@ service cloud.firestore {
     // ===============================================================
     
     function isAuthenticated() {
-      return true; // Relaxed for local development and Guest Mode
+      return request.auth != null;
     }
     
     function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
+      return request.auth != null && request.auth.uid == userId;
     }
     
     function isAdmin() {
@@ -144,7 +144,7 @@ service cloud.firestore {
 
     match /appointments/{appointmentId} {
       allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if (isAuthenticated() && request.resource.data.userId == request.auth.uid) || (!isAuthenticated() && request.resource.data.userId == 'anonymous');
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
       allow update: if isAdmin();
       allow delete: if isAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
     }

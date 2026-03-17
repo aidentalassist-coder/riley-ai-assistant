@@ -24,17 +24,11 @@ export default function Appointments() {
         unsubscribeSnap = null;
       }
 
-      // If no user and not a guest, redirect to home
-      if (!user && localStorage.getItem('isGuest') !== 'true') {
-        const timer = setTimeout(() => {
-          if (!auth.currentUser) navigate('/');
-        }, 2000); // Give it a moment to re-auth
-        return () => clearTimeout(timer);
+      const filterId = user?.uid;
+      if (!filterId) {
+        navigate('/');
+        return;
       }
-
-      // Determine the ID to filter by
-      const filterId = user?.uid || (localStorage.getItem('isGuest') === 'true' ? 'guest' : null);
-      if (!filterId) return;
 
       const q = query(
         collection(db, 'appointments'),
@@ -57,21 +51,18 @@ export default function Appointments() {
 
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!date || !time || !reason) return;
-    
     const user = auth.currentUser;
-    const isGuest = localStorage.getItem('isGuest') === 'true';
-    if (!user && !isGuest) return;
-
+    if (!date || !time || !reason || !user) return;
+    
     setIsBooking(true);
     try {
       const resp = await fetch('/api/appointments/book', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          userId: user?.uid || 'guest',
-          userEmail: user?.email || (isGuest ? 'guest@example.com' : ''),
-          userName: user?.displayName || localStorage.getItem('userName') || (isGuest ? 'Guest' : ''),
+          userId: user.uid,
+          userEmail: user.email,
+          userName: user.displayName || 'User',
           date,
           time,
           reason

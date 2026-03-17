@@ -12,7 +12,7 @@ export default function Settings() {
   const [notifications, setNotifications] = useState(true);
 
   useEffect(() => {
-    const savedName = localStorage.getItem('userName') || 'Guest';
+    const savedName = localStorage.getItem('userName') || 'User';
     setName(savedName);
   }, []);
 
@@ -139,7 +139,6 @@ export default function Settings() {
         <button 
           onClick={() => {
             auth.signOut();
-            localStorage.removeItem('isGuest');
             navigate('/');
           }}
           className="pill-btn ghost" 
