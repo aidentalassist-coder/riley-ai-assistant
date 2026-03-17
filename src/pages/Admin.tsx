@@ -914,30 +914,7 @@ export default function Admin() {
             <div className="glass-card" style={{ padding: isMobile ? '20px' : '32px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
               <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}>
                 <div>
-                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Host</label>
-                  <input 
-                    type="text" 
-                    value={emailConfig.host}
-                    onChange={e => setEmailConfig({...emailConfig, host: e.target.value})}
-                    placeholder="smtp.gmail.com"
-                    style={{ width: '100%' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Port</label>
-                  <input 
-                    type="text" 
-                    value={emailConfig.port}
-                    onChange={e => setEmailConfig({...emailConfig, port: e.target.value})}
-                    placeholder="587"
-                    style={{ width: '100%' }}
-                  />
-                </div>
-              </div>
-              
-              <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Sender Email (SMTP User)</label>
+                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Sender Email (Brevo Verified)</label>
                   <input 
                     type="text" 
                     value={emailConfig.user}
@@ -958,37 +935,56 @@ export default function Admin() {
                 </div>
               </div>
 
-              <div className="grid-bento" style={{ gridTemplateColumns: '1fr 1fr' }}>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Host (Legacy)</label>
-                  <input 
-                    type="text" 
-                    value={emailConfig.host}
-                    onChange={e => setEmailConfig({...emailConfig, host: e.target.value})}
-                    placeholder="smtp.gmail.com"
-                    style={{ width: '100%' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Password (Legacy)</label>
-                  <input 
-                    type="password" 
-                    value={emailConfig.pass}
-                    onChange={e => setEmailConfig({...emailConfig, pass: e.target.value})}
-                    placeholder="App Password"
-                    style={{ width: '100%' }}
-                  />
+              <div style={{ padding: '16px', border: '1px dashed var(--glass-border)', borderRadius: '12px', background: 'rgba(255,255,255,0.02)' }}>
+                <h3 style={{ fontSize: '0.9rem', marginBottom: '16px', color: 'var(--text-muted)' }}>Advanced / Legacy SMTP Settings</h3>
+                <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: '16px' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '0.8rem' }}>SMTP Host</label>
+                    <input 
+                      type="text" 
+                      value={emailConfig.host}
+                      onChange={e => setEmailConfig({...emailConfig, host: e.target.value})}
+                      placeholder="smtp-relay.brevo.com"
+                      style={{ width: '100%', fontSize: '0.9rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)', fontSize: '0.8rem' }}>SMTP Pass (Legacy)</label>
+                    <input 
+                      type="password" 
+                      value={emailConfig.pass}
+                      onChange={e => setEmailConfig({...emailConfig, pass: e.target.value})}
+                      placeholder="********"
+                      style={{ width: '100%', fontSize: '0.9rem' }}
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <input 
-                  type="checkbox" 
-                  id="secure-checkbox"
-                  checked={emailConfig.secure}
-                  onChange={e => setEmailConfig({...emailConfig, secure: e.target.checked})}
-                />
-                <label htmlFor="secure-checkbox" style={{ color: 'var(--text-muted)' }}>Use Secure Connection (TLS/SSL)</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginTop: '12px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input 
+                    type="checkbox" 
+                    id="secure-checkbox"
+                    checked={emailConfig.secure}
+                    onChange={e => setEmailConfig({...emailConfig, secure: e.target.checked})}
+                    style={{ cursor: 'pointer' }}
+                  />
+                  <label htmlFor="secure-checkbox" style={{ color: 'var(--text-muted)', fontSize: '0.9rem', cursor: 'pointer' }}>Use TLS Secure</label>
+                </div>
+                
+                <button 
+                  onClick={() => testSMTP()}
+                  disabled={isTesting.smtp}
+                  className="pill-btn ghost"
+                  style={{ fontSize: '0.8rem', padding: '8px 20px', background: 'rgba(255,255,255,0.05)' }}
+                >
+                  {isTesting.smtp ? (
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <RefreshCw className="spin" size={14} /> Testing...
+                    </span>
+                  ) : 'Verify & Send Test Email'}
+                </button>
               </div>
             </div>
           </motion.div>

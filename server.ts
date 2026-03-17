@@ -187,9 +187,21 @@ async function startServer() {
       if (!db) throw new Error("Firebase not initialized.");
       const emailSnap = await db.collection('config').doc('email').get();
       const emailConfig = emailSnap.exists ? emailSnap.data() : null;
+      
+      if (emailConfig) {
+        logToFile(`[Email Debug] Firestore Data Keys: ${JSON.stringify(Object.keys(emailConfig))}`);
+      } else {
+        logToFile(`[Email Debug] Firestore Doc 'config/email' NOT FOUND or EMPTY`);
+      }
 
-      const apiKey = emailConfig?.brevo_api_key || process.env.BREVO_API_KEY;
+      // Prioritize Firestore but fallback to Env if Firestore is empty/missing
+      const apiKey = (emailConfig?.brevo_api_key && emailConfig.brevo_api_key !== "********") 
+        ? emailConfig.brevo_api_key 
+        : process.env.BREVO_API_KEY;
+
       const fromEmail = emailConfig?.user || process.env.SMTP_USER;
+
+      logToFile(`[Email] Config Source: ${emailConfig?.brevo_api_key ? 'Firestore' : 'Environment'}. Key starts with: ${apiKey ? apiKey.substring(0, 10) : 'NULL'}...`);
 
       if (!apiKey) throw new Error("Brevo API key missing. Set BREVO_API_KEY in env or Admin Panel.");
       if (!fromEmail) throw new Error("Sender email missing.");
@@ -256,27 +268,37 @@ async function startServer() {
       let apiKey = req.body.brevo_api_key;
       let fromEmail = req.body.user;
 
-      if (!apiKey && db) {
+      logToFile(`[Test Email] Testing connection with user: ${fromEmail}. Key provided: ${apiKey === '********' ? 'MASKED' : 'REAL'}`);
+
+      if ((!apiKey || apiKey === "********") && db) {
+        logToFile(`[Test Email] Pulling API Key from Firestore...`);
         const snap = await db.collection('config').doc('email').get();
         if (snap.exists) {
-          apiKey = snap.data().brevo_api_key;
-          if (!fromEmail) fromEmail = snap.data().user;
+          const data = snap.data() || {};
+          if (!apiKey || apiKey === "********") apiKey = data.brevo_api_key;
+          if (!fromEmail) fromEmail = data.user;
         }
       }
       
-      if (!apiKey) apiKey = process.env.BREVO_API_KEY;
-      if (!apiKey) throw new Error("Brevo API key not found.");
+      if ((!apiKey || apiKey === "********")) apiKey = process.env.BREVO_API_KEY;
+      
+      if (!apiKey || apiKey === "********") throw new Error("Brevo API key not found or still masked.");
       if (!fromEmail) throw new Error("Sender email (user) not found.");
 
       // Test 1: Account Connection
+      logToFile(`[Test Email] Verifying account with Brevo API...`);
       const r = await fetch("https://api.brevo.com/v3/account", {
         headers: { "api-key": apiKey }
       });
-      if (!r.ok) throw new Error("Invalid Brevo API key or account error");
+      if (!r.ok) {
+        const err = await r.json() as any;
+        throw new Error(`Brevo API Key Invalid: ${err.message || r.status}`);
+      }
       const account = await r.json() as any;
+      logToFile(`[Test Email] Account verified: ${account.email}`);
 
       // Test 2: Send actual test email via helper
-      logToFile(`[Test Email] Sending test from ${fromEmail} via Brevo...`);
+      logToFile(`[Test Email] Sending test email from ${fromEmail}...`);
       await sendEmail({
         to: fromEmail,
         subject: "Brevo Verification Success!",
@@ -288,6 +310,7 @@ async function startServer() {
       res.json({ success: true, message: `Connected as: ${account.email}` });
     } catch (error: any) {
       logToFile(`[Test Email Error] ${error.message}`);
+      console.error("[Test Email Error]", error);
       res.status(500).json({ success: false, error: error.message });
     }
   });
