@@ -277,10 +277,19 @@ export default function Admin() {
     setIsSaving(true);
     try {
       // 1. Save to Firestore directly from frontend (most reliable)
-      const updateData: any = { ...emailConfig };
-      if (updateData.pass === '********') {
+      const updateData: any = { 
+        ...emailConfig,
+        user: emailConfig.user.trim(),
+        host: emailConfig.host.trim(),
+        pass: emailConfig.pass.trim(),
+        brevo_api_key: emailConfig.brevo_api_key.trim()
+      };
+      if (updateData.pass === '********' || updateData.brevo_api_key === '********') {
         const docSnap = await getDoc(doc(db, 'config', 'email'));
-        if (docSnap.exists()) updateData.pass = docSnap.data().pass;
+        if (docSnap.exists()) {
+          if (updateData.pass === '********') updateData.pass = docSnap.data().pass;
+          if (updateData.brevo_api_key === '********') updateData.brevo_api_key = docSnap.data().brevo_api_key;
+        }
       }
       await setDoc(doc(db, 'config', 'email'), updateData, { merge: true });
 

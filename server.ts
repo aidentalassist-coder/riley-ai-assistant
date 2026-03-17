@@ -182,6 +182,7 @@ async function startServer() {
 
   // --- Internal Email Helper ---
   const sendEmail = async ({ to, subject, text, type, data }: any) => {
+    logToFile(`[Email] Attempting to send ${type} email to ${to}...`);
     try {
       if (!db) throw new Error("Firebase not initialized.");
       const emailSnap = await db.collection('config').doc('email').get();
@@ -192,6 +193,8 @@ async function startServer() {
 
       if (!apiKey) throw new Error("Brevo API key missing. Set BREVO_API_KEY in env or Admin Panel.");
       if (!fromEmail) throw new Error("Sender email missing.");
+
+      logToFile(`[Email] Sending from: ${fromEmail} to: ${to} using key: ${apiKey.substring(0, 10)}...`);
 
       const emailHtml = type ? getEmailTemplate(type, data) : undefined;
 
@@ -210,11 +213,13 @@ async function startServer() {
       });
 
       if (!response.ok) {
-        const err = await response.json();
+        const err = await response.json() as any;
+        logToFile(`[Email Error] Brevo API error (${response.status}): ${JSON.stringify(err)}`);
         throw new Error(err?.message || `Brevo API error: ${response.status}`);
       }
 
       const result = await response.json() as any;
+      logToFile(`[Email] Sent via Brevo API: ${result.messageId}`);
       console.log(`[Email] Sent via Brevo API: ${result.messageId}`);
       return { success: true, messageId: result.messageId };
     } catch (error: any) {
@@ -235,20 +240,40 @@ async function startServer() {
   app.post("/api/test-smtp", async (req, res) => {
     try {
       let apiKey = req.body.brevo_api_key;
+      let fromEmail = req.body.user;
+
       if (!apiKey && db) {
         const snap = await db.collection('config').doc('email').get();
-        apiKey = snap.exists ? snap.data()?.brevo_api_key : null;
+        if (snap.exists) {
+          apiKey = snap.data().brevo_api_key;
+          if (!fromEmail) fromEmail = snap.data().user;
+        }
       }
+      
       if (!apiKey) apiKey = process.env.BREVO_API_KEY;
       if (!apiKey) throw new Error("Brevo API key not found.");
+      if (!fromEmail) throw new Error("Sender email (user) not found.");
 
+      // Test 1: Account Connection
       const r = await fetch("https://api.brevo.com/v3/account", {
         headers: { "api-key": apiKey }
       });
-      if (!r.ok) throw new Error("Invalid Brevo API key");
+      if (!r.ok) throw new Error("Invalid Brevo API key or account error");
       const account = await r.json() as any;
+
+      // Test 2: Send actual test email via helper
+      logToFile(`[Test Email] Sending test from ${fromEmail} via Brevo...`);
+      await sendEmail({
+        to: fromEmail,
+        subject: "Brevo Verification Success!",
+        text: "Your Riley AI assistant can now send emails through Brevo.",
+        type: 'confirmed',
+        data: { reason: 'System Health Check', date: new Date().toLocaleDateString(), time: new Date().toLocaleTimeString() }
+      });
+
       res.json({ success: true, message: `Connected as: ${account.email}` });
     } catch (error: any) {
+      logToFile(`[Test Email Error] ${error.message}`);
       res.status(500).json({ success: false, error: error.message });
     }
   });
@@ -441,6 +466,7 @@ async function startServer() {
 
       // 4. (Async) Save to Google Sheets & Calendar
       const integrations = [];
+      logToFile(`[Booking] Initializing integrations... authClient: ${!!authClient}`);
 
       if (authClient && googleConfig.sheet_id) {
         const sheets = google.sheets({ version: 'v4', auth: authClient });
@@ -487,9 +513,12 @@ async function startServer() {
       }
 
       // Wait for integrations (gracefully)
+      logToFile(`[Booking] Awaiting ${integrations.length} integrations...`);
       await Promise.all(integrations);
+      logToFile(`[Booking] Integrations finalized.`);
 
       // 5. Send Email
+      logToFile(`[Booking] Preparing confirmation email...`);
       try {
         await sendEmail({
           to: userEmail,
@@ -497,7 +526,8 @@ async function startServer() {
           type: 'pending',
           data: { reason, date, time }
         });
-      } catch (e) {
+      } catch (e: any) {
+        logToFile(`[Booking] ERROR: Email trigger failed: ${e.message}`);
         console.error("Booking confirmation email trigger failed:", e);
       }
 
