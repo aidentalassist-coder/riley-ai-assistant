@@ -48,7 +48,7 @@ const tools = [
   }
 ];
 
-export async function generateRileyResponse(messages: {role: string, content: string}[]) {
+export async function generateRileyResponse(messages: { role: string, content: string }[]) {
   let fullText = '';
   await streamRileyResponse(messages, (chunk) => {
     fullText += chunk;
@@ -57,7 +57,7 @@ export async function generateRileyResponse(messages: {role: string, content: st
 }
 
 export async function streamRileyResponse(
-  messages: {role: string, content: string}[], 
+  messages: { role: string, content: string }[],
   onUpdate: (chunk: string) => void
 ) {
   const config = await getRileyConfig();
@@ -68,7 +68,7 @@ export async function streamRileyResponse(
   if (auth.currentUser) {
     systemInstruction += `\n\nThe user you are talking to is logged in. Their name is ${auth.currentUser.displayName || 'User'} and their email is ${auth.currentUser.email}. You do not need to ask for their email to book an appointment, just use this one.`;
   }
-  
+
   if (kb.length > 0) {
     systemInstruction += "\n\nKnowledge Base:\n" + kb.map(k => `${k.title}: ${k.content}`).join("\n");
   }
@@ -102,6 +102,11 @@ export async function streamRileyResponse(
         stream: true
       })
     });
+
+    if (!response.ok) {
+      const errorData = await response.json();
+      throw new Error(errorData.error?.message || errorData.message || `Server error: ${response.status}`);
+    }
 
     const reader = response.body?.getReader();
     if (!reader) throw new Error("No reader");
@@ -140,7 +145,7 @@ export async function streamRileyResponse(
                 isToolCall = true;
                 continue; // Skip the tag itself
               }
-              
+
               if (isInVisibleTag) {
                 // If we are inside a tag, capture the content as potential tool arguments
                 // but only if it's not the closing tag itself
@@ -233,6 +238,11 @@ export async function streamRileyResponse(
           })
         });
 
+        if (!followUpResponse.ok) {
+          const errorData = await followUpResponse.json();
+          throw new Error(errorData.error?.message || errorData.message || `Server error: ${followUpResponse.status}`);
+        }
+
         const followUpReader = followUpResponse.body?.getReader();
         if (followUpReader) {
           while (true) {
@@ -249,7 +259,7 @@ export async function streamRileyResponse(
                   if (data.choices[0].delta.content) {
                     onUpdate(data.choices[0].delta.content);
                   }
-                } catch (e) {}
+                } catch (e) { }
               }
             }
           }

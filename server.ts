@@ -27,7 +27,7 @@ let db: any;
 try {
   const firebaseConfigPath = path.join(process.cwd(), 'firebase-applet-config.json');
   const serviceAccountPath = path.join(process.cwd(), 'service-account.json');
-  
+
   if (admin.apps.length === 0) {
     let credential;
 
@@ -45,11 +45,11 @@ try {
     admin.initializeApp({
       credential,
       // We still need the projectId for many operations
-      projectId: fs.existsSync(firebaseConfigPath) 
-        ? JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8')).projectId 
+      projectId: fs.existsSync(firebaseConfigPath)
+        ? JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8')).projectId
         : process.env.GOOGLE_CLOUD_PROJECT || "ai-asstence"
     });
-    
+
     db = admin.firestore();
     logToFile("Firebase Admin initialized successfully.");
   }
@@ -76,14 +76,14 @@ async function getGoogleAuthClient() {
   try {
     const oauthSnap = await db.collection('settings').doc('google_oauth').get();
     if (!oauthSnap.exists) return null;
-    
+
     const tokens = oauthSnap.data();
     const client = new google.auth.OAuth2(
       GOOGLE_CLIENT_ID,
       GOOGLE_CLIENT_SECRET,
       GOOGLE_REDIRECT_URI
     );
-    
+
     client.setCredentials({
       access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
@@ -127,7 +127,7 @@ async function startServer() {
     console.log("Fetching SMTP config from Firestore...");
     try {
       if (!db) throw new Error("Firebase not initialized.");
-      
+
       const emailSnap = await db.collection('config').doc('email').get();
       if (emailSnap.exists) {
         console.log("Config doc found in Firestore");
@@ -139,7 +139,7 @@ async function startServer() {
           });
         }
       }
-      
+
       console.log("No config doc in Firestore, using env/defaults");
       res.json({
         host: process.env.SMTP_HOST || "",
@@ -159,13 +159,13 @@ async function startServer() {
     console.log("Saving SMTP config for user:", user);
     try {
       if (!db) throw new Error("Firebase not initialized.");
-      
+
       const updateData: any = { host, port, user, secure };
       // Only update password if it's not the masked one
       if (pass && pass !== "********") {
         updateData.pass = pass;
       }
-      
+
       await db.collection('config').doc('email').set(updateData, { merge: true });
       console.log("SMTP config saved successfully to Firestore");
       res.json({ success: true });
@@ -196,8 +196,9 @@ async function startServer() {
         host,
         port: Number(port),
         secure,
+        family: 4, // Force IPv4 to fix Railway IPv6 issue
         auth: { user, pass }
-      });
+      } as any);
 
       const emailHtml = type ? getEmailTemplate(type, data) : undefined;
 
@@ -230,7 +231,7 @@ async function startServer() {
     try {
       const { host, port, user, pass, secure } = req.body;
       console.log("Testing SMTP for:", user);
-      
+
       let actualPass = pass;
       if (pass === "********") {
         if (!db) throw new Error("Firebase not initialized. Cannot retrieve actual password.");
@@ -243,12 +244,13 @@ async function startServer() {
         host: host,
         port: Number(port),
         secure: secure === "true" || secure === true,
+        family: 4, // Force IPv4 to fix Railway IPv6 issue
         auth: { user, pass: actualPass },
-      });
+      } as any);
 
       console.log("Verifying transporter...");
       await transporter.verify();
-      
+
       console.log("Sending test email...");
       const info = await transporter.sendMail({
         from: `"Riley AI Test" <${user}>`,
@@ -256,7 +258,7 @@ async function startServer() {
         subject: "SMTP Setup Success",
         text: "If you received this, your Riley AI email configuration is working correctly!",
       });
-      
+
       console.log("Test success:", info.messageId);
       res.json({ success: true, messageId: info.messageId });
     } catch (error: any) {
@@ -285,7 +287,7 @@ async function startServer() {
     const { code } = req.query;
     try {
       const { tokens } = await oauth2Client.getToken(code as string);
-      
+
       // Get user email
       oauth2Client.setCredentials(tokens);
       const oauth2 = google.oauth2({ version: 'v2', auth: oauth2Client });
@@ -358,7 +360,7 @@ async function startServer() {
 
   app.post("/api/appointments/book", async (req, res) => {
     const { userId, userEmail, userName, date, time, reason } = req.body;
-    
+
     if (!db) return res.status(500).json({ error: "Firebase not initialized" });
 
     try {
@@ -373,7 +375,7 @@ async function startServer() {
       }
 
       logToFile(`[Booking] Starting booking for ${userEmail}`);
-      
+
       let authClient;
       try {
         authClient = await getGoogleAuthClient();
@@ -388,13 +390,13 @@ async function startServer() {
       const configSnap = await db.collection('settings').doc('google_config').get();
       const googleConfig = configSnap.exists ? configSnap.data() : {};
       logToFile(`[Booking] Google Config: ${JSON.stringify(googleConfig)}`);
-      
+
       const timezone = googleConfig.timezone || "Asia/Karachi";
 
       // 1.5 Parse Date & Time using Timezone
       const normalizedTime = time.toLowerCase().trim();
       let finalDateTime = DateTime.fromFormat(`${date} ${normalizedTime}`, "yyyy-MM-dd h:mm a", { zone: timezone });
-      
+
       if (!finalDateTime.isValid) {
         finalDateTime = DateTime.fromFormat(`${date} ${normalizedTime}`, "yyyy-MM-dd h a", { zone: timezone });
       }
@@ -404,7 +406,7 @@ async function startServer() {
       if (!finalDateTime.isValid) {
         finalDateTime = DateTime.fromFormat(`${date} ${normalizedTime}`, "yyyy-MM-dd HH:mm", { zone: timezone });
       }
-      
+
       const eventStartISO = finalDateTime.isValid ? finalDateTime.toISO() : DateTime.fromISO(date, { zone: timezone }).toISO();
       const eventEndISO = finalDateTime.isValid ? finalDateTime.plus({ hours: 1 }).toISO() : DateTime.fromISO(date, { zone: timezone }).plus({ hours: 1 }).toISO();
 
@@ -456,7 +458,7 @@ async function startServer() {
 
       if (authClient && googleConfig.sheet_id) {
         const sheets = google.sheets({ version: 'v4', auth: authClient });
-        
+
         // Format for Sheets
         const formattedDate = finalDateTime.isValid ? finalDateTime.toFormat("MM/dd/yyyy") : date;
         const formattedTime = finalDateTime.isValid ? finalDateTime.toFormat("hh:mm a") : time;
@@ -484,7 +486,7 @@ async function startServer() {
 
       if (authClient && googleConfig.calendar_id && eventStartISO && eventEndISO) {
         const calendar = google.calendar({ version: 'v3', auth: authClient });
-        
+
         integrations.push(
           calendar.events.insert({
             calendarId: googleConfig.calendar_id,
@@ -526,7 +528,7 @@ async function startServer() {
     const accentColor = '#aaff00'; // Lime from app
     const bgColor = '#0a0a0b';     // Dark from app
     const cardColor = '#1a1a1c';
-    
+
     const statusLabels = {
       pending: { title: 'Request Received', subtitle: 'Your appointment request is being reviewed.', color: '#fbbf24' },
       confirmed: { title: 'Booking Confirmed', subtitle: 'Great news! Your session is officially scheduled.', color: accentColor },
@@ -596,8 +598,18 @@ async function startServer() {
   // --- AI Chat Proxy ---
   app.post('/api/chat', async (req, res) => {
     const { messages, tools, tool_choice, stream } = req.body;
-    logToFile(`[Chat Proxy] Request received. Provider check...`);
     
+    // Clean messages to remove unsupported properties like 'timestamp'
+    const cleanMessages = messages.map((m: any) => {
+      const cleaned: any = { role: m.role, content: m.content };
+      if (m.tool_calls) cleaned.tool_calls = m.tool_calls;
+      if (m.tool_call_id) cleaned.tool_call_id = m.tool_call_id;
+      if (m.name) cleaned.name = m.name;
+      return cleaned;
+    });
+
+    logToFile(`[Chat Proxy] Request received. Provider check...`);
+
     let key = process.env.OPENROUTER_API_KEY;
     let provider = 'openrouter';
     let geminiKey = process.env.GEMINI_API_KEY;
@@ -611,6 +623,7 @@ async function startServer() {
           provider = dbConfig.aiProvider || 'openrouter';
           if (dbConfig.openrouter_key) key = dbConfig.openrouter_key;
           if (dbConfig.gemini_key) geminiKey = dbConfig.gemini_key;
+          if (dbConfig.groq_key && provider === 'groq') key = dbConfig.groq_key;
         }
       } catch (e) {
         logToFile(`[Chat Proxy] Config fetch error: ${e}`);
@@ -625,7 +638,7 @@ async function startServer() {
     try {
       if (provider === 'gemini') {
         if (!geminiKey) throw new Error("Gemini API Key is missing");
-        
+
         // Transform OpenAI messages to Gemini
         const systemMsg = messages.find((m: any) => m.role === 'system');
         const userMsgs = messages.filter((m: any) => m.role !== 'system').map((m: any) => ({
@@ -639,7 +652,7 @@ async function startServer() {
           generationConfig: { maxOutputTokens: 2048, temperature: 0.7 }
         };
 
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:streamGenerateContent?alt=sse&key=${geminiKey}`, {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:streamGenerateContent?alt=sse&key=${geminiKey}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(geminiBody),
@@ -658,12 +671,12 @@ async function startServer() {
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          
+
           // Gemini SSE sends blocks starting with "data: ". We need to parse them to extract text
           // and wrap them in OpenAI format so the frontend understands.
           const chunk = new TextDecoder().decode(value);
           const lines = chunk.split('\n');
-          
+
           for (const line of lines) {
             if (line.startsWith('data: ')) {
               try {
@@ -678,10 +691,51 @@ async function startServer() {
           }
         }
         res.end();
+      } else if (provider === 'groq') {
+        // --- Groq Logic (OpenAI Compatible) ---
+        if (!key) throw new Error("Groq API Key is missing");
+        
+        const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${key}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: "llama-3.3-70b-versatile", // High performance default
+            messages: cleanMessages,
+            tools,
+            tool_choice,
+            stream
+          }),
+          signal: controller.signal
+        });
+
+        if (!response.ok) {
+          const error = await response.json();
+          logToFile(`[Chat Proxy] Groq ERROR: ${JSON.stringify(error)}`);
+          return res.status(response.status).json(error);
+        }
+
+        if (stream) {
+          res.setHeader('Content-Type', 'text/event-stream');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('Connection', 'keep-alive');
+          const reader = response.body?.getReader();
+          if (!reader) throw new Error("No reader");
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            res.write(value);
+          }
+          res.end();
+        } else {
+          res.json(await response.json());
+        }
       } else {
         // --- OpenRouter Logic ---
         if (!key) throw new Error("OpenRouter API Key is missing");
-        
+
         const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",
           headers: {
@@ -692,7 +746,7 @@ async function startServer() {
           },
           body: JSON.stringify({
             model: "openrouter/free",
-            messages,
+            messages: cleanMessages,
             tools,
             tool_choice,
             stream
@@ -724,7 +778,13 @@ async function startServer() {
       }
     } catch (error: any) {
       logToFile(`[Chat Proxy] CRITICAL: ${error.message}`);
-      res.status(500).json({ error: error.message });
+      if (stream) {
+        const errorChunk = { error: { message: error.message } };
+        res.write(`data: ${JSON.stringify(errorChunk)}\n\n`);
+        res.end();
+      } else {
+        res.status(500).json({ error: error.message });
+      }
     } finally {
       clearTimeout(timeoutId);
     }
@@ -740,7 +800,7 @@ async function startServer() {
         const geminiBody = {
           contents: [{ role: 'user', parts: [{ text: "Respond with only the word 'OK' if you can hear me." }] }]
         };
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${key}`, {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${key}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(geminiBody)
@@ -751,6 +811,25 @@ async function startServer() {
           throw new Error(err?.error?.message || `Gemini Status: ${response.status}`);
         }
         res.json({ success: true, model: "Gemini 1.5 Flash" });
+      } else if (provider === 'groq') {
+        const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${key}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: "llama-3.1-8b-instant",
+            messages: [{ role: "user", content: "Say OK" }]
+          })
+        });
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err?.error?.message || `Groq Status: ${response.status}`);
+        }
+        const data = await response.json();
+        res.json({ success: true, model: data.model || "Groq Llama-3" });
       } else {
         const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
           method: "POST",

@@ -27,6 +27,7 @@ export default function Admin() {
     voiceName: '', 
     openrouter_key: '', 
     gemini_key: '', 
+    groq_key: '',
     aiProvider: 'openrouter' 
   });
   const [knowledgeBase, setKnowledgeBase] = useState<any[]>([]);
@@ -414,7 +415,7 @@ export default function Admin() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           provider: config.aiProvider,
-          key: config.aiProvider === 'gemini' ? config.gemini_key : config.openrouter_key
+          key: config.aiProvider === 'gemini' ? config.gemini_key : (config.aiProvider === 'groq' ? config.groq_key : config.openrouter_key)
         })
       });
       const data = await res.json();
@@ -577,10 +578,10 @@ export default function Admin() {
                   <Shield size={16} color="var(--accent-primary)" />
                 </div>
                 <p style={{ fontSize: '1.4rem', fontWeight: 600, margin: '8px 0', textTransform: 'capitalize' }}>
-                  {config.aiProvider === 'gemini' ? 'Google Gemini' : 'OpenRouter'}
+                  {config.aiProvider === 'gemini' ? 'Google Gemini' : (config.aiProvider === 'groq' ? 'Groq AI' : 'OpenRouter')}
                 </p>
-                <div style={{ fontSize: '0.8rem', color: (config.aiProvider === 'gemini' ? config.gemini_key : config.openrouter_key) ? 'var(--accent-primary)' : 'var(--error)' }}>
-                  ● {(config.aiProvider === 'gemini' ? config.gemini_key : config.openrouter_key) ? 'API Key Active' : 'Key Missing'}
+                <div style={{ fontSize: '0.8rem', color: (config.aiProvider === 'gemini' ? config.gemini_key : (config.aiProvider === 'groq' ? config.groq_key : config.openrouter_key)) ? 'var(--accent-primary)' : 'var(--error)' }}>
+                  ● {(config.aiProvider === 'gemini' ? config.gemini_key : (config.aiProvider === 'groq' ? config.groq_key : config.openrouter_key)) ? 'API Key Active' : 'Key Missing'}
                 </div>
               </div>
               <div className="glass-card" style={{ padding: '24px' }}>
@@ -785,9 +786,21 @@ export default function Admin() {
                   >
                     Google Gemini (Direct)
                   </button>
+                  <button 
+                    onClick={() => setConfig({...config, aiProvider: 'groq'})}
+                    className={`pill-btn ${config.aiProvider === 'groq' ? 'active' : ''}`}
+                    style={{ 
+                      flex: 1, 
+                      background: config.aiProvider === 'groq' ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)',
+                      color: config.aiProvider === 'groq' ? '#000' : 'var(--text-white)',
+                      border: '1px solid ' + (config.aiProvider === 'groq' ? 'var(--accent-primary)' : 'var(--glass-border)')
+                    }}
+                  >
+                    Groq (High Speed)
+                  </button>
                 </div>
 
-                {config.aiProvider === 'openrouter' ? (
+                {config.aiProvider === 'openrouter' && (
                   <div>
                     <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>OpenRouter API Key</label>
                     <input 
@@ -798,7 +811,9 @@ export default function Admin() {
                       style={{ width: '100%', color: 'var(--accent-primary)' }}
                     />
                   </div>
-                ) : (
+                )}
+                
+                {config.aiProvider === 'gemini' && (
                   <div>
                     <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Gemini API Key</label>
                     <input 
@@ -806,6 +821,19 @@ export default function Admin() {
                       value={config.gemini_key || ''}
                       onChange={(e) => setConfig({...config, gemini_key: e.target.value})}
                       placeholder="AIzaSy..."
+                      style={{ width: '100%', color: 'var(--accent-primary)' }}
+                    />
+                  </div>
+                )}
+
+                {config.aiProvider === 'groq' && (
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Groq API Key</label>
+                    <input 
+                      type="password" 
+                      value={config.groq_key || ''}
+                      onChange={(e) => setConfig({...config, groq_key: e.target.value})}
+                      placeholder="gsk_..."
                       style={{ width: '100%', color: 'var(--accent-primary)' }}
                     />
                   </div>

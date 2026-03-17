@@ -8,7 +8,7 @@ import { generateRileyResponse, getRileyConfig } from '../services/aiService';
 
 export default function Chat() {
   const navigate = useNavigate();
-  const [messages, setMessages] = useState<{role: string, content: string, timestamp: string}[]>([]);
+  const [messages, setMessages] = useState<{ role: string, content: string, timestamp: string }[]>([]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -51,7 +51,7 @@ export default function Chat() {
 
   const handleSend = async () => {
     if (!input.trim()) return;
-    
+
     const userMsg = { role: 'user', content: input, timestamp: new Date().toISOString() };
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);
@@ -62,17 +62,24 @@ export default function Chat() {
     const assistantMsg = { role: 'assistant', content: '', timestamp: new Date().toISOString() };
     setMessages(prev => [...prev, assistantMsg]);
 
-    await import('../services/aiService').then(async ({ streamRileyResponse }) => {
-      await streamRileyResponse(newMessages, (chunk) => {
-        setIsTyping(false);
-        assistantContent += chunk;
-        setMessages(prev => {
-          const updated = [...prev];
-          updated[updated.length - 1] = { ...assistantMsg, content: assistantContent };
-          return updated;
+    try {
+      await import('../services/aiService').then(async ({ streamRileyResponse }) => {
+        await streamRileyResponse(newMessages, (chunk) => {
+          setIsTyping(false);
+          assistantContent += chunk;
+          setMessages(prev => {
+            const updated = [...prev];
+            updated[updated.length - 1] = { ...assistantMsg, content: assistantContent };
+            return updated;
+          });
         });
       });
-    });
+    } catch (error) {
+      console.error("Chat Error:", error);
+      setIsTyping(false);
+    } finally {
+      setIsTyping(false);
+    }
 
     const finalMessages = [...newMessages, { ...assistantMsg, content: assistantContent }];
 
@@ -132,7 +139,7 @@ export default function Chat() {
 
       <main style={{ flex: 1, overflowY: 'auto', padding: '24px', display: 'flex', flexDirection: 'column' }}>
         {messages.map((msg, i) => (
-          <motion.div 
+          <motion.div
             key={i}
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -153,27 +160,27 @@ export default function Chat() {
 
       <footer style={{ padding: '16px 24px', background: 'var(--bg-base)', borderTop: '1px solid var(--glass-border)' }}>
         <div className="flex-between glass-card" style={{ padding: '8px 16px', borderRadius: '9999px' }}>
-          <button 
+          <button
             onClick={startListening}
-            style={{ 
+            style={{
               color: isListening ? 'var(--error)' : 'var(--text-muted)',
               animation: isListening ? 'pulse 1.5s infinite' : 'none'
             }}
           >
             <Mic size={20} />
           </button>
-          <input 
-            type="text" 
+          <input
+            type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-            placeholder="Type a message..." 
+            placeholder="Type a message..."
             style={{ flex: 1, background: 'transparent', border: 'none', boxShadow: 'none', padding: '8px 16px' }}
           />
-          <button 
+          <button
             onClick={handleSend}
-            style={{ 
-              background: input.trim() ? 'var(--accent-primary)' : 'var(--glass-bg)', 
+            style={{
+              background: input.trim() ? 'var(--accent-primary)' : 'var(--glass-bg)',
               color: input.trim() ? '#000' : 'var(--text-muted)',
               width: '36px', height: '36px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
               transition: 'all 0.2s'
