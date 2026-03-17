@@ -26,26 +26,38 @@ let db: any;
 
 try {
   const firebaseConfigPath = path.join(process.cwd(), 'firebase-applet-config.json');
-  if (fs.existsSync(firebaseConfigPath)) {
-    const firebaseConfig = JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8'));
-    
-    // Use Firebase Admin for server-side bypass of rules
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        projectId: firebaseConfig.projectId,
-        credential: admin.credential.applicationDefault() // Fallback to ADC
-      });
-      // If we don't have ADC, we might need to use the JSON file but Admin needs a special format.
-      // For simplicity on Railway, often ADC or just projectID + Google Cloud Auth works if set up.
-      // Alternatively, we can use the client SDK with a service account but Admin is better.
-      console.log("Firebase Admin initialized with Project ID:", firebaseConfig.projectId);
+  const serviceAccountPath = path.join(process.cwd(), 'service-account.json');
+  
+  if (admin.apps.length === 0) {
+    let credential;
+
+    if (process.env.FIREBASE_SERVICE_ACCOUNT) {
+      logToFile("Initializing Firebase Admin via FIREBASE_SERVICE_ACCOUNT env var");
+      credential = admin.credential.cert(JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT));
+    } else if (fs.existsSync(serviceAccountPath)) {
+      logToFile("Initializing Firebase Admin via service-account.json file");
+      credential = admin.credential.cert(serviceAccountPath);
+    } else {
+      logToFile("No Service Account found. Falling back to Application Default Credentials (ADC).");
+      credential = admin.credential.applicationDefault();
     }
+
+    admin.initializeApp({
+      credential,
+      // We still need the projectId for many operations
+      projectId: fs.existsSync(firebaseConfigPath) 
+        ? JSON.parse(fs.readFileSync(firebaseConfigPath, 'utf-8')).projectId 
+        : process.env.GOOGLE_CLOUD_PROJECT || "ai-asstence"
+    });
+    
     db = admin.firestore();
-  } else {
-    console.warn("firebase-applet-config.json not found. Firestore will be unavailable on server.");
+    logToFile("Firebase Admin initialized successfully.");
   }
-} catch (error) {
+} catch (error: any) {
   console.error("Firebase Admin initialization failed:", error);
+  logToFile(`Firebase Admin initialization failed: ${error.message}`);
+  // If admin fails, we might want a fallback to client-only, 
+  // but since the rest of the code uses db.collection(), it's better to fail early or guide the user.
 }
 // Google OAuth2 Config
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID;
