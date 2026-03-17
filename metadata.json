@@ -1,0 +1,5 @@
+{
+  "name": "Riley AI Assistant",
+  "description": "A premium AI voice and chat assistant for Wellness Partners dental clinic.",
+  "requestFramePermissions": ["microphone"]
+}

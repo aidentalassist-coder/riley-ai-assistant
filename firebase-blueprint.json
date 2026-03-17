@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "Config": {
+      "title": "Riley Config",
+      "description": "Global configuration for the Riley AI assistant",
+      "type": "object",
+      "properties": {
+        "greetingMessage": { "type": "string" },
+        "systemPrompt": { "type": "string" },
+        "voiceSpeed": { "type": "number" },
+        "voiceName": { "type": "string" }
+      },
+      "required": ["greetingMessage", "systemPrompt", "voiceSpeed", "voiceName"]
+    },
+    "KnowledgeEntry": {
+      "title": "Knowledge Base Entry",
+      "description": "A single fact or instruction for the AI",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "order": { "type": "number" }
+      },
+      "required": ["title", "content"]
+    },
+    "ExamplePair": {
+      "title": "Example Q&A Pair",
+      "description": "Example user input and AI response",
+      "type": "object",
+      "properties": {
+        "userSays": { "type": "string" },
+        "rileyResponds": { "type": "string" },
+        "order": { "type": "number" }
+      },
+      "required": ["userSays", "rileyResponds"]
+    },
+    "Session": {
+      "title": "Chat/Call Session",
+      "description": "A history of a user's interaction with Riley",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["chat", "call"] },
+        "startTime": { "type": "string", "format": "date-time" },
+        "duration": { "type": "number" },
+        "messages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "role": { "type": "string", "enum": ["user", "assistant", "system"] },
+              "content": { "type": "string" },
+              "timestamp": { "type": "string", "format": "date-time" }
+            },
+            "required": ["role", "content", "timestamp"]
+          }
+        }
+      },
+      "required": ["userId", "type", "startTime", "messages"]
+    },
+    "User": {
+      "title": "User Profile",
+      "description": "User settings and profile",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "theme": { "type": "string" }
+      },
+      "required": ["name", "role"]
+    }
+  },
+  "firestore": {
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/Config" },
+      "description": "Global config documents (e.g., 'riley')"
+    },
+    "/config/riley/knowledgeBase/{entryId}": {
+      "schema": { "$ref": "#/entities/KnowledgeEntry" },
+      "description": "Knowledge base entries"
+    },
+    "/config/riley/examples/{exampleId}": {
+      "schema": { "$ref": "#/entities/ExamplePair" },
+      "description": "Example Q&A pairs"
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/Session" },
+      "description": "User chat and call sessions"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "User profiles"
+    }
+  }
+}
