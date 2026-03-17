@@ -20,7 +20,15 @@ export default function Admin() {
   const [activeTab, setActiveTab] = useState('overview');
   
   // Data states
-  const [config, setConfig] = useState<any>({ greetingMessage: '', systemPrompt: '', voiceSpeed: 1, voiceName: '', openrouter_key: '' });
+  const [config, setConfig] = useState<any>({ 
+    greetingMessage: '', 
+    systemPrompt: '', 
+    voiceSpeed: 1, 
+    voiceName: '', 
+    openrouter_key: '', 
+    gemini_key: '', 
+    aiProvider: 'openrouter' 
+  });
   const [knowledgeBase, setKnowledgeBase] = useState<any[]>([]);
   const [examples, setExamples] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -28,8 +36,8 @@ export default function Admin() {
   const [emailConfig, setEmailConfig] = useState({ host: '', port: '587', user: '', pass: '', secure: false });
   const [toast, setToast] = useState('');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
-  const [testResults, setTestResults] = useState({ smtp: '', firebase: '', google: '' });
-  const [isTesting, setIsTesting] = useState({ smtp: false, firebase: false, google: false });
+  const [testResults, setTestResults] = useState({ smtp: '', firebase: '', google: '', ai: '' });
+  const [isTesting, setIsTesting] = useState({ smtp: false, firebase: false, google: false, ai: false });
   const [googleStatus, setGoogleStatus] = useState({ connected: false, email: '' });
   const [googleConfig, setGoogleConfig] = useState({ sheet_id: '', calendar_id: '', timezone: 'Asia/Karachi' });
   const [rejectModal, setRejectModal] = useState({ show: false, id: '', reason: '' });
@@ -379,6 +387,31 @@ export default function Admin() {
     }
   };
 
+  const testAI = async () => {
+    setIsTesting({ ...isTesting, ai: true });
+    setTestResults({ ...testResults, ai: 'Connecting...' });
+    try {
+      const res = await fetch('/api/test-ai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          provider: config.aiProvider,
+          key: config.aiProvider === 'gemini' ? config.gemini_key : config.openrouter_key
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setTestResults({ ...testResults, ai: `✓ Success! (Model: ${data.model})` });
+      } else {
+        setTestResults({ ...testResults, ai: `⚠ Failed: ${data.error}` });
+      }
+    } catch (error: any) {
+      setTestResults({ ...testResults, ai: `⚠ Error: ${error.message}` });
+    } finally {
+      setIsTesting({ ...isTesting, ai: false });
+    }
+  };
+
   if (!isAuthenticated) {
     return (
       <div className="flex-center" style={{ height: '100vh', flexDirection: 'column' }}>
@@ -475,14 +508,20 @@ export default function Admin() {
                 <p style={{ fontSize: '2.5rem', fontWeight: 700, color: 'var(--accent-primary)' }}>{sessions.length}</p>
               </div>
               <div className="glass-card" style={{ padding: '24px' }}>
-                <h3 style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '8px' }}>Voice Calls</h3>
-                <p style={{ fontSize: '2.5rem', fontWeight: 700, color: 'var(--accent-secondary)' }}>{sessions.filter(s => s.type === 'call').length}</p>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
+                  <h3 style={{ color: 'var(--text-muted)', fontSize: '0.9rem', margin: 0 }}>AI Engine Status</h3>
+                  <Shield size={16} color="var(--accent-primary)" />
+                </div>
+                <p style={{ fontSize: '1.4rem', fontWeight: 600, margin: '8px 0', textTransform: 'capitalize' }}>
+                  {config.aiProvider === 'gemini' ? 'Google Gemini' : 'OpenRouter'}
+                </p>
+                <div style={{ fontSize: '0.8rem', color: (config.aiProvider === 'gemini' ? config.gemini_key : config.openrouter_key) ? 'var(--accent-primary)' : 'var(--error)' }}>
+                  ● {(config.aiProvider === 'gemini' ? config.gemini_key : config.openrouter_key) ? 'API Key Active' : 'Key Missing'}
+                </div>
               </div>
               <div className="glass-card" style={{ padding: '24px' }}>
-                <h3 style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '8px' }}>Avg Duration</h3>
-                <p style={{ fontSize: '2.5rem', fontWeight: 700 }}>
-                  {sessions.length > 0 ? Math.round(sessions.reduce((acc, s) => acc + (s.duration || 0), 0) / sessions.length / 1000) : 0}s
-                </p>
+                <h3 style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginBottom: '8px' }}>Appointments</h3>
+                <p style={{ fontSize: '2.5rem', fontWeight: 700, color: 'var(--accent-secondary)' }}>{appointments.length}</p>
               </div>
             </div>
             
@@ -652,17 +691,80 @@ export default function Admin() {
                 </div>
               </div>
               <div style={{ borderTop: '1px solid var(--glass-border)', paddingTop: '24px' }}>
-                <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>OpenRouter API Key</label>
-                <input 
-                  type="password" 
-                  value={config.openrouter_key || ''}
-                  onChange={(e) => setConfig({...config, openrouter_key: e.target.value})}
-                  placeholder="sk-or-v1-..."
-                  style={{ width: '100%', color: 'var(--accent-primary)' }}
-                />
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '8px' }}>
-                  If not provided here, the system will use the key from the server's .env file.
+                <label style={{ display: 'block', marginBottom: '16px', color: 'var(--text-muted)' }}>AI Chat Engine</label>
+                <div style={{ display: 'flex', gap: '12px', marginBottom: '24px' }}>
+                  <button 
+                    onClick={() => setConfig({...config, aiProvider: 'openrouter'})}
+                    className={`pill-btn ${config.aiProvider === 'openrouter' ? 'active' : ''}`}
+                    style={{ 
+                      flex: 1, 
+                      background: config.aiProvider === 'openrouter' ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)',
+                      color: config.aiProvider === 'openrouter' ? '#000' : 'var(--text-white)',
+                      border: '1px solid ' + (config.aiProvider === 'openrouter' ? 'var(--accent-primary)' : 'var(--glass-border)')
+                    }}
+                  >
+                    OpenRouter (Free/Pro)
+                  </button>
+                  <button 
+                    onClick={() => setConfig({...config, aiProvider: 'gemini'})}
+                    className={`pill-btn ${config.aiProvider === 'gemini' ? 'active' : ''}`}
+                    style={{ 
+                      flex: 1, 
+                      background: config.aiProvider === 'gemini' ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)',
+                      color: config.aiProvider === 'gemini' ? '#000' : 'var(--text-white)',
+                      border: '1px solid ' + (config.aiProvider === 'gemini' ? 'var(--accent-primary)' : 'var(--glass-border)')
+                    }}
+                  >
+                    Google Gemini (Direct)
+                  </button>
+                </div>
+
+                {config.aiProvider === 'openrouter' ? (
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>OpenRouter API Key</label>
+                    <input 
+                      type="password" 
+                      value={config.openrouter_key || ''}
+                      onChange={(e) => setConfig({...config, openrouter_key: e.target.value})}
+                      placeholder="sk-or-v1-..."
+                      style={{ width: '100%', color: 'var(--accent-primary)' }}
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Gemini API Key</label>
+                    <input 
+                      type="password" 
+                      value={config.gemini_key || ''}
+                      onChange={(e) => setConfig({...config, gemini_key: e.target.value})}
+                      placeholder="AIzaSy..."
+                      style={{ width: '100%', color: 'var(--accent-primary)' }}
+                    />
+                  </div>
+                )}
+                
+                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '12px' }}>
+                  The selected provider will handle all AI chat responses. Make sure to provide the correct key for the active provider.
                 </p>
+
+                <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--glass-border)', display: 'flex', alignItems: 'center', gap: '16px' }}>
+                  <button 
+                    onClick={testAI}
+                    disabled={isTesting.ai}
+                    className="pill-btn"
+                    style={{ background: 'var(--glass-bg)', color: 'var(--text-white)', minWidth: '160px' }}
+                  >
+                    {isTesting.ai ? 'Testing...' : 'Test AI Connection'}
+                  </button>
+                  {testResults.ai && (
+                    <span style={{ 
+                      fontSize: '0.9rem', 
+                      color: testResults.ai.includes('Success') ? 'var(--accent-primary)' : 'var(--error)'
+                    }}>
+                      {testResults.ai}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
           </motion.div>

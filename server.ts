@@ -553,105 +553,184 @@ async function startServer() {
   // --- AI Chat Proxy ---
   app.post('/api/chat', async (req, res) => {
     const { messages, tools, tool_choice, stream } = req.body;
-    logToFile(`[Chat Proxy] Request received. Stream: ${stream}, Messages: ${messages?.length}`);
+    logToFile(`[Chat Proxy] Request received. Provider check...`);
     
     let key = process.env.OPENROUTER_API_KEY;
-    let keySource = "Environment Variable";
+    let provider = 'openrouter';
+    let geminiKey = process.env.GEMINI_API_KEY;
 
-    // Try fetching from Firestore first (stored via Admin panel)
+    // Fetch config from Firestore
     if (db) {
       try {
         const configDoc = await getDoc(doc(db, 'config', 'riley'));
         if (configDoc.exists()) {
           const dbConfig = configDoc.data();
-          if (dbConfig.openrouter_key && dbConfig.openrouter_key.trim() !== "") {
-            key = dbConfig.openrouter_key;
-            keySource = "Firestore Database";
-          }
+          provider = dbConfig.aiProvider || 'openrouter';
+          if (dbConfig.openrouter_key) key = dbConfig.openrouter_key;
+          if (dbConfig.gemini_key) geminiKey = dbConfig.gemini_key;
         }
       } catch (e) {
-        logToFile(`[Chat Proxy] Error fetching key from DB: ${e}`);
-        console.error("[Chat Proxy] Error fetching key from DB:", e);
+        logToFile(`[Chat Proxy] Config fetch error: ${e}`);
       }
     }
 
-    if (!key) {
-      logToFile("[Chat Proxy] MISSING API KEY");
-      console.error("[Chat Proxy] MISSING API KEY");
-      return res.status(500).json({ error: "OpenRouter API Key is not configured. Please set it in the Admin panel or .env file." });
-    }
+    logToFile(`[Chat Proxy] Active Provider: ${provider}`);
 
-    const maskedKey = key.length > 10 ? `${key.slice(0, 7)}...${key.slice(-3)}` : "***";
-    logToFile(`[Chat Proxy] Using Key from: ${keySource} (${maskedKey})`);
-    console.log(`[Chat Proxy] Using Key from: ${keySource} (${maskedKey})`);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 45000); // 45s for AI
 
     try {
-      logToFile("[Chat Proxy] Connecting to OpenRouter...");
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 30000); // 30s timeout
+      if (provider === 'gemini') {
+        if (!geminiKey) throw new Error("Gemini API Key is missing");
+        
+        // Transform OpenAI messages to Gemini
+        const systemMsg = messages.find((m: any) => m.role === 'system');
+        const userMsgs = messages.filter((m: any) => m.role !== 'system').map((m: any) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }]
+        }));
 
-      const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${key}`,
-          "HTTP-Referer": "http://localhost:3000",
-          "X-Title": "Riley AI Assistant",
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "openrouter/free",
-          messages,
-          tools,
-          tool_choice,
-          stream
-        }),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
+        const geminiBody = {
+          contents: userMsgs,
+          system_instruction: systemMsg ? { parts: [{ text: systemMsg.content }] } : undefined,
+          generationConfig: { maxOutputTokens: 2048, temperature: 0.7 }
+        };
 
-      logToFile(`[Chat Proxy] OpenRouter Status: ${response.status} ${response.statusText}`);
-      console.log(`[Chat Proxy] OpenRouter Response: ${response.status} ${response.statusText}`);
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:streamGenerateContent?alt=sse&key=${geminiKey}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(geminiBody),
+          signal: controller.signal
+        });
 
-      if (!response.ok) {
-        const error = await response.json();
-        logToFile(`[Chat Proxy] OpenRouter ERROR: ${JSON.stringify(error)}`);
-        console.error("[Chat Proxy] OpenRouter ERROR:", error);
-        return res.status(response.status).json(error);
-      }
+        if (!response.ok) throw new Error(`Gemini API Error: ${response.status}`);
 
-      // If streaming, pipe the response
-      if (stream) {
-        logToFile("[Chat Proxy] Starting stream...");
         res.setHeader('Content-Type', 'text/event-stream');
         res.setHeader('Cache-Control', 'no-cache');
         res.setHeader('Connection', 'keep-alive');
-        res.setHeader('X-Accel-Buffering', 'no');
 
         const reader = response.body?.getReader();
-        if (!reader) {
-          logToFile("[Chat Proxy] FAILED: No reader");
-          throw new Error("No reader from OpenRouter response body");
-        }
+        if (!reader) throw new Error("No reader from Gemini");
 
-        let chunkCount = 0;
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-          res.write(value);
-          chunkCount++;
+          
+          // Gemini SSE sends blocks starting with "data: ". We need to parse them to extract text
+          // and wrap them in OpenAI format so the frontend understands.
+          const chunk = new TextDecoder().decode(value);
+          const lines = chunk.split('\n');
+          
+          for (const line of lines) {
+            if (line.startsWith('data: ')) {
+              try {
+                const data = JSON.parse(line.slice(6));
+                const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (text) {
+                  const openaiChunk = { choices: [{ delta: { content: text } }] };
+                  res.write(`data: ${JSON.stringify(openaiChunk)}\n\n`);
+                }
+              } catch (e) { /* skip partials */ }
+            }
+          }
         }
         res.end();
-        logToFile(`[Chat Proxy] Stream completed. (${chunkCount} chunks)`);
-        console.log(`[Chat Proxy] Stream completed successfully. (${chunkCount} chunks)`);
       } else {
-        const data = await response.json();
-        logToFile("[Chat Proxy] Non-stream request completed.");
-        res.json(data);
+        // --- OpenRouter Logic ---
+        if (!key) throw new Error("OpenRouter API Key is missing");
+        
+        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${key}`,
+            "HTTP-Referer": "http://localhost:3000",
+            "X-Title": "Riley AI Assistant",
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: "openrouter/free",
+            messages,
+            tools,
+            tool_choice,
+            stream
+          }),
+          signal: controller.signal
+        });
+
+        if (!response.ok) {
+          const error = await response.json();
+          logToFile(`[Chat Proxy] OpenRouter ERROR: ${JSON.stringify(error)}`);
+          return res.status(response.status).json(error);
+        }
+
+        if (stream) {
+          res.setHeader('Content-Type', 'text/event-stream');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('Connection', 'keep-alive');
+          const reader = response.body?.getReader();
+          if (!reader) throw new Error("No reader");
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            res.write(value);
+          }
+          res.end();
+        } else {
+          res.json(await response.json());
+        }
       }
     } catch (error: any) {
-      logToFile(`[Chat Proxy] CRITICAL ERROR: ${error.message}`);
-      console.error('[Chat Proxy] CRITICAL ERROR:', error.message);
+      logToFile(`[Chat Proxy] CRITICAL: ${error.message}`);
       res.status(500).json({ error: error.message });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  });
+
+  // --- AI Connectivity Test ---
+  app.post('/api/test-ai', async (req, res) => {
+    const { provider, key } = req.body;
+    if (!key) return res.status(400).json({ success: false, error: "API Key is required for testing." });
+
+    try {
+      if (provider === 'gemini') {
+        const geminiBody = {
+          contents: [{ role: 'user', parts: [{ text: "Respond with only the word 'OK' if you can hear me." }] }]
+        };
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1/models/gemini-1.5-flash:generateContent?key=${key}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(geminiBody)
+        });
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err?.error?.message || `Gemini Status: ${response.status}`);
+        }
+        res.json({ success: true, model: "Gemini 1.5 Flash" });
+      } else {
+        const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${key}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            model: "openrouter/free",
+            messages: [{ role: "user", content: "Say OK" }]
+          })
+        });
+
+        if (!response.ok) {
+          const err = await response.json();
+          throw new Error(err?.error?.message || `OpenRouter Status: ${response.status}`);
+        }
+        const data = await response.json();
+        res.json({ success: true, model: data.model || "OpenRouter Free" });
+      }
+    } catch (error: any) {
+      console.error("[Test AI Error]", error.message);
+      res.status(500).json({ success: false, error: error.message });
     }
   });
 
