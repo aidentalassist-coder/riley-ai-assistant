@@ -34,7 +34,7 @@ export default function Admin() {
   const [examples, setExamples] = useState<any[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
   const [appointments, setAppointments] = useState<any[]>([]);
-  const [emailConfig, setEmailConfig] = useState({ host: '', port: '587', user: '', pass: '', secure: false });
+  const [emailConfig, setEmailConfig] = useState({ host: '', port: '587', user: '', pass: '', secure: false, brevo_api_key: '' });
   const [toast, setToast] = useState('');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [testResults, setTestResults] = useState({ smtp: '', firebase: '', google: '', ai: '' });
@@ -379,7 +379,7 @@ export default function Admin() {
       }
 
       if (data.success) {
-        setTestResults({ ...testResults, smtp: '✓ Success! Test email sent to ' + emailConfig.user });
+        setTestResults({ ...testResults, smtp: '✓ Success! Connected as ' + data.message.split(': ')[1] });
       } else {
         setTestResults({ ...testResults, smtp: '⚠ Failed: ' + data.error });
       }
@@ -904,9 +904,9 @@ export default function Admin() {
                 </div>
               </div>
               
-              <div className="grid-bento" style={{ gridTemplateColumns: '1fr 1fr' }}>
+              <div className="grid-bento" style={{ gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr' }}>
                 <div>
-                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP User</label>
+                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Sender Email (SMTP User)</label>
                   <input 
                     type="text" 
                     value={emailConfig.user}
@@ -916,7 +916,30 @@ export default function Admin() {
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Password</label>
+                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Brevo API Key</label>
+                  <input 
+                    type="password" 
+                    value={emailConfig.brevo_api_key}
+                    onChange={e => setEmailConfig({...emailConfig, brevo_api_key: e.target.value})}
+                    placeholder="xkeysib-..."
+                    style={{ width: '100%' }}
+                  />
+                </div>
+              </div>
+
+              <div className="grid-bento" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                <div>
+                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Host (Legacy)</label>
+                  <input 
+                    type="text" 
+                    value={emailConfig.host}
+                    onChange={e => setEmailConfig({...emailConfig, host: e.target.value})}
+                    placeholder="smtp.gmail.com"
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>SMTP Password (Legacy)</label>
                   <input 
                     type="password" 
                     value={emailConfig.pass}
@@ -1176,9 +1199,9 @@ export default function Admin() {
                   <div style={{ background: 'rgba(170, 255, 0, 0.1)', width: '48px', height: '48px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <Mail color="var(--accent-primary)" size={24} />
                   </div>
-                  <h3 style={{ fontSize: '1.2rem' }}>SMTP Connection</h3>
+                  <h3 style={{ fontSize: '1.2rem' }}>Brevo API Connection</h3>
                 </div>
-                <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontSize: '0.9rem' }}>Verify your email settings. Riley will send a test email to the SMTP user address.</p>
+                <p style={{ color: 'var(--text-muted)', marginBottom: '24px', fontSize: '0.9rem' }}>Verify your email settings. Riley will use the Brevo HTTP API to deliver emails reliably.</p>
                 <div style={{ padding: '16px', background: 'rgba(0,0,0,0.2)', borderRadius: '12px', marginBottom: '24px', minHeight: '60px', border: '1px solid var(--glass-border)' }}>
                   <p style={{ margin: 0, color: testResults.smtp.includes('✓') ? 'var(--success)' : testResults.smtp.includes('⚠') ? 'var(--error)' : 'white' }}>
                     {testResults.smtp || 'Ready to test'}
@@ -1190,7 +1213,7 @@ export default function Admin() {
                   className="pill-btn ghost" 
                   style={{ width: '100%' }}
                 >
-                  {isTesting.smtp ? 'Testing...' : 'Test SMTP Connection'}
+                  {isTesting.smtp ? 'Testing...' : 'Test Brevo Connection'}
                 </button>
               </div>
 

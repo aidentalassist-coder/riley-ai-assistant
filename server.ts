@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express, { Request, Response } from "express";
 import { createServer as createViteServer } from "vite";
-import nodemailer from "nodemailer";
+// import nodemailer from "nodemailer";
 import path from "path";
 import { fileURLToPath } from "url";
 import admin from "firebase-admin";
@@ -135,7 +135,8 @@ async function startServer() {
         if (data) {
           return res.json({
             ...data,
-            pass: data.pass ? "********" : ""
+            pass: data.pass ? "********" : "",
+            brevo_api_key: data.brevo_api_key ? "********" : ""
           });
         }
       }
@@ -146,7 +147,8 @@ async function startServer() {
         port: process.env.SMTP_PORT || "587",
         user: process.env.SMTP_USER || "",
         pass: process.env.SMTP_PASS ? "********" : "",
-        secure: process.env.SMTP_SECURE === "true"
+        secure: process.env.SMTP_SECURE === "true",
+        brevo_api_key: process.env.BREVO_API_KEY ? "********" : ""
       });
     } catch (error: any) {
       console.error("Error fetching SMTP config:", error);
@@ -155,16 +157,19 @@ async function startServer() {
   });
 
   app.post("/api/config/smtp", async (req, res) => {
-    const { host, port, user, pass, secure } = req.body;
-    console.log("Saving SMTP config for user:", user);
-    try {
-      if (!db) throw new Error("Firebase not initialized.");
+      const { host, port, user, pass, secure, brevo_api_key } = req.body;
+      console.log("Saving SMTP config for user:", user);
+      try {
+        if (!db) throw new Error("Firebase not initialized.");
 
-      const updateData: any = { host, port, user, secure };
-      // Only update password if it's not the masked one
-      if (pass && pass !== "********") {
-        updateData.pass = pass;
-      }
+        const updateData: any = { host, port, user, secure };
+        // Only update password if it's not the masked one
+        if (pass && pass !== "********") {
+          updateData.pass = pass;
+        }
+        if (brevo_api_key && brevo_api_key !== "********") {
+          updateData.brevo_api_key = brevo_api_key;
+        }
 
       await db.collection('config').doc('email').set(updateData, { merge: true });
       console.log("SMTP config saved successfully to Firestore");
@@ -182,36 +187,36 @@ async function startServer() {
       const emailSnap = await db.collection('config').doc('email').get();
       const emailConfig = emailSnap.exists ? emailSnap.data() : null;
 
-      const host = emailConfig?.host || process.env.SMTP_HOST;
-      const user = emailConfig?.user || process.env.SMTP_USER;
-      const pass = emailConfig?.pass || process.env.SMTP_PASS;
-      const port = emailConfig?.port || process.env.SMTP_PORT || 587;
-      const secure = emailConfig ? emailConfig.secure : (process.env.SMTP_SECURE === "true");
+      const apiKey = emailConfig?.brevo_api_key || process.env.BREVO_API_KEY;
+      const fromEmail = emailConfig?.user || process.env.SMTP_USER;
 
-      if (!host || !user || !pass) {
-        throw new Error("SMTP credentials missing. Please configure them in the Admin panel.");
-      }
-
-      const transporter = nodemailer.createTransport({
-        host,
-        port: Number(port),
-        secure,
-        family: 4, // Force IPv4 to fix Railway IPv6 issue
-        auth: { user, pass }
-      } as any);
+      if (!apiKey) throw new Error("Brevo API key missing. Set BREVO_API_KEY in env or Admin Panel.");
+      if (!fromEmail) throw new Error("Sender email missing.");
 
       const emailHtml = type ? getEmailTemplate(type, data) : undefined;
 
-      const info = await transporter.sendMail({
-        from: `"Wellness Partners" <${user}>`,
-        to,
-        subject: subject || 'Appointment Update',
-        text: text || '',
-        html: emailHtml
+      const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          "api-key": apiKey,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          sender: { name: "Wellness Partners", email: fromEmail },
+          to: [{ email: to }],
+          subject: subject || "Appointment Update",
+          htmlContent: emailHtml || `<p>${text || ''}</p>`
+        })
       });
 
-      console.log(`[Email] Sent: ${info.messageId}`);
-      return { success: true, messageId: info.messageId };
+      if (!response.ok) {
+        const err = await response.json();
+        throw new Error(err?.message || `Brevo API error: ${response.status}`);
+      }
+
+      const result = await response.json() as any;
+      console.log(`[Email] Sent via Brevo API: ${result.messageId}`);
+      return { success: true, messageId: result.messageId };
     } catch (error: any) {
       console.error("[Email Error]", error.message);
       throw error;
@@ -229,41 +234,22 @@ async function startServer() {
 
   app.post("/api/test-smtp", async (req, res) => {
     try {
-      const { host, port, user, pass, secure } = req.body;
-      console.log("Testing SMTP for:", user);
-
-      let actualPass = pass;
-      if (pass === "********") {
-        if (!db) throw new Error("Firebase not initialized. Cannot retrieve actual password.");
-        console.log("Fetching password from DB...");
-        const emailSnap = await db.collection('config').doc('email').get();
-        actualPass = emailSnap.exists ? emailSnap.data().pass : pass;
+      let apiKey = req.body.brevo_api_key;
+      if (!apiKey && db) {
+        const snap = await db.collection('config').doc('email').get();
+        apiKey = snap.exists ? snap.data()?.brevo_api_key : null;
       }
+      if (!apiKey) apiKey = process.env.BREVO_API_KEY;
+      if (!apiKey) throw new Error("Brevo API key not found.");
 
-      const transporter = nodemailer.createTransport({
-        host: host,
-        port: Number(port),
-        secure: secure === "true" || secure === true,
-        family: 4, // Force IPv4 to fix Railway IPv6 issue
-        auth: { user, pass: actualPass },
-      } as any);
-
-      console.log("Verifying transporter...");
-      await transporter.verify();
-
-      console.log("Sending test email...");
-      const info = await transporter.sendMail({
-        from: `"Riley AI Test" <${user}>`,
-        to: user,
-        subject: "SMTP Setup Success",
-        text: "If you received this, your Riley AI email configuration is working correctly!",
+      const r = await fetch("https://api.brevo.com/v3/account", {
+        headers: { "api-key": apiKey }
       });
-
-      console.log("Test success:", info.messageId);
-      res.json({ success: true, messageId: info.messageId });
+      if (!r.ok) throw new Error("Invalid Brevo API key");
+      const account = await r.json() as any;
+      res.json({ success: true, message: `Connected as: ${account.email}` });
     } catch (error: any) {
-      console.error("SMTP Test Error:", error);
-      res.status(500).json({ success: false, error: error.message || "Unknown error during SMTP test" });
+      res.status(500).json({ success: false, error: error.message });
     }
   });
 

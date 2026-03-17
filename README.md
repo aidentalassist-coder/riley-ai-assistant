@@ -62,7 +62,19 @@ PORT=3000
 ```
 Ensure your `firebase-applet-config.json` is present with your specific Firebase Project credentials.
 
-### 3. Development Mode
+### 3. Environment Variables
+Create a `.env` file in the root directory:
+```env
+PORT=8080
+FIREBASE_SERVICE_ACCOUNT=... (Base64 or path)
+BREVO_API_KEY=xkeysib-...
+OPENROUTER_API_KEY=sk-or-...
+GEMINI_API_KEY=...
+GROQ_API_KEY=...
+```
+Ensure your `firebase-applet-config.json` is present with your specific Firebase Project credentials.
+
+### 4. Development Mode
 Runs the frontend and backend simultaneously with auto-restart on code changes:
 ```bash
 npm run dev
