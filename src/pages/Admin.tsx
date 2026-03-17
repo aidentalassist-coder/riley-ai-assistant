@@ -103,7 +103,19 @@ export default function Admin() {
         const emailData = await emailRes.json();
         // Skip setting if we got an error object instead of config
         if (!emailData.error) {
-          setEmailConfig((prev: any) => ({ ...prev, ...emailData }));
+          setEmailConfig({
+            host: emailData.host || '',
+            port: emailData.port || '587',
+            user: emailData.user || '',
+            pass: emailData.pass || '',
+            secure: emailData.secure || false,
+            brevo_api_key: emailData.brevo_api_key || '',
+            last_status: emailData.last_status,
+            last_error: emailData.last_error,
+            last_error_at: emailData.last_error_at,
+            last_sent_at: emailData.last_sent_at,
+            last_message_id: emailData.last_message_id
+          });
         }
       }
 
@@ -289,13 +301,29 @@ export default function Admin() {
           if (updateData.brevo_api_key === '********') updateData.brevo_api_key = docSnap.data().brevo_api_key;
         }
       }
+      // Remove undefined values to prevent Firestore errors
+      Object.keys(updateData).forEach(key => {
+        if (updateData[key] === undefined) delete updateData[key];
+      });
+
       await setDoc(doc(db, 'config', 'email'), updateData, { merge: true });
 
-      // 2. Also notify server (optional, but keep for consistency)
+      // 2. Also notify server (explicit payload)
+      const payload = {
+        host: updateData.host,
+        port: updateData.port,
+        user: updateData.user,
+        pass: updateData.pass,
+        secure: updateData.secure,
+        brevo_api_key: updateData.brevo_api_key
+      };
+
+      console.log("Saving config payload:", JSON.stringify(payload));
+
       const res = await fetch('/api/config/smtp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updateData)
+        body: JSON.stringify(payload)
       });
       
       if (res.ok) {
@@ -919,16 +947,19 @@ export default function Admin() {
                     onChange={e => setEmailConfig({...emailConfig, user: e.target.value})}
                     placeholder="your-email@gmail.com"
                     style={{ width: '100%' }}
+                    autoComplete="off"
                   />
                 </div>
                 <div>
                   <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Brevo API Key</label>
                   <input 
                     type="password" 
-                    value={emailConfig.brevo_api_key}
+                    name="brevo_api_key"
+                    value={emailConfig.brevo_api_key || ''}
                     onChange={e => setEmailConfig({...emailConfig, brevo_api_key: e.target.value})}
                     placeholder="xkeysib-..."
                     style={{ width: '100%' }}
+                    autoComplete="new-password"
                   />
                 </div>
               </div>
@@ -954,6 +985,7 @@ export default function Admin() {
                       onChange={e => setEmailConfig({...emailConfig, pass: e.target.value})}
                       placeholder="********"
                       style={{ width: '100%', fontSize: '0.9rem' }}
+                      autoComplete="new-password"
                     />
                   </div>
                 </div>
