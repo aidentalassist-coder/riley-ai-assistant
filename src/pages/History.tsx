@@ -13,8 +13,7 @@ export default function History() {
   useEffect(() => {
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
       // Determine the ID to filter by
-      const isGuest = localStorage.getItem('isGuest') === 'true';
-      const filterId = user?.uid || (isGuest ? 'guest' : null);
+      const filterId = user?.uid;
 
       if (filterId) {
         const q = query(
@@ -28,6 +27,8 @@ export default function History() {
           setSessions(fetchedSessions);
         });
         return () => unsubscribe();
+      } else {
+        navigate('/');
       }
     });
 

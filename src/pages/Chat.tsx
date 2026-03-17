@@ -24,9 +24,8 @@ export default function Chat() {
       };
       setMessages([initialMsg]);
 
-      // Create session (either for auth user or guest)
-      const isGuest = localStorage.getItem('isGuest') === 'true';
-      const sessionUserId = auth.currentUser?.uid || (isGuest ? 'guest' : null);
+      // Create session for auth user
+      const sessionUserId = auth.currentUser?.uid;
 
       if (sessionUserId) {
         try {
@@ -78,8 +77,7 @@ export default function Chat() {
     const finalMessages = [...newMessages, { ...assistantMsg, content: assistantContent }];
 
     // Update session in Firestore
-    const isGuest = localStorage.getItem('isGuest') === 'true';
-    if (sessionId && (auth.currentUser || isGuest)) {
+    if (sessionId && auth.currentUser) {
       // We would normally update the doc here, but for simplicity we can just append or overwrite
       // In a real app, we might use arrayUnion or just update the whole messages array
       import('firebase/firestore').then(({ doc, updateDoc }) => {

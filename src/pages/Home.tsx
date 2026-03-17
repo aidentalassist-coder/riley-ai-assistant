@@ -15,7 +15,6 @@ export default function Home() {
 
   useEffect(() => {
     let unsubscribeSnap: (() => void) | null = null;
-    const isGuest = localStorage.getItem('isGuest') === 'true';
     
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
       // Clean up previous snapshot listener if it exists
@@ -24,10 +23,10 @@ export default function Home() {
         unsubscribeSnap = null;
       }
 
-      const filterId = user?.uid || (isGuest ? 'guest' : null);
+      const filterId = user?.uid;
       
       if (filterId) {
-        setUserName(user?.displayName || localStorage.getItem('userName') || (isGuest ? 'Guest' : 'Developer'));
+        setUserName(user?.displayName || 'User');
         
         // Removed orderBy to avoid missing index errors as per USER's issue
         const q = query(
@@ -45,10 +44,7 @@ export default function Home() {
           setRecentSessions(sessions.slice(0, 3));
         });
       } else {
-        const timer = setTimeout(() => {
-          if (!auth.currentUser && !isGuest) navigate('/');
-        }, 2000);
-        return () => clearTimeout(timer);
+        navigate('/');
       }
     });
 

@@ -24,18 +24,11 @@ export default function Splash() {
     } catch (error: any) {
       console.error("Error signing in with Google:", error);
       if (error.code === 'auth/unauthorized-domain') {
-        alert("Domain Not Authorized: Please follow the instructions I sent to add 'localhost' to your Firebase Console. \n\nStarting Guest Mode for now...");
-        handleGuestLogin();
+        alert("Domain Not Authorized: Please follow the instructions I sent to add 'localhost' to your Firebase Console.");
       } else {
         alert("Failed to sign in. Please try again.");
       }
     }
-  };
-
-  const handleGuestLogin = () => {
-    localStorage.setItem('isGuest', 'true');
-    localStorage.setItem('userName', 'Developer');
-    navigate('/home');
   };
 
   return (
@@ -59,15 +52,6 @@ export default function Splash() {
         <button className="pill-btn" onClick={handleLogin}>
           Sign in with Google
         </button>
-
-        <div style={{ marginTop: '16px' }}>
-          <button 
-            onClick={handleGuestLogin}
-            style={{ background: 'transparent', color: 'var(--text-muted)', fontSize: '0.9rem', border: 'none', textDecoration: 'underline', cursor: 'pointer' }}
-          >
-            Continue as Guest (Developer Mode)
-          </button>
-        </div>
       </motion.div>
     </div>
   );
