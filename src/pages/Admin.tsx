@@ -97,15 +97,13 @@ export default function Admin() {
       const configDoc = await getDoc(doc(db, 'config', 'riley'));
       if (configDoc.exists()) setConfig(configDoc.data());
 
-      // Load Email Config
-      const emailRes = await fetch('/api/config/smtp');
+      // Load Email Config (Cache busted)
+      const emailRes = await fetch(`/api/config/smtp?_=${Date.now()}`);
       if (emailRes.ok) {
-        const emailText = await emailRes.text();
-        try {
-          const emailData = JSON.parse(emailText);
-          setEmailConfig(emailData);
-        } catch (e) {
-          console.error("Failed to parse email config JSON:", emailText);
+        const emailData = await emailRes.json();
+        // Skip setting if we got an error object instead of config
+        if (!emailData.error) {
+          setEmailConfig((prev: any) => ({ ...prev, ...emailData }));
         }
       }
 
@@ -297,7 +295,7 @@ export default function Admin() {
       const res = await fetch('/api/config/smtp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(emailConfig)
+        body: JSON.stringify(updateData)
       });
       
       if (res.ok) {

@@ -133,10 +133,19 @@ async function startServer() {
         console.log("Config doc found in Firestore");
         const data = emailSnap.data();
         if (data) {
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
           return res.json({
-            ...data,
+            host: data.host || "",
+            port: data.port || "587",
+            user: data.user || "",
             pass: data.pass ? "********" : "",
-            brevo_api_key: data.brevo_api_key ? "********" : ""
+            secure: data.secure || false,
+            brevo_api_key: data.brevo_api_key ? "********" : "",
+            last_status: data.last_status,
+            last_error: data.last_error,
+            last_error_at: data.last_error_at,
+            last_sent_at: data.last_sent_at,
+            last_message_id: data.last_message_id
           });
         }
       }
@@ -157,22 +166,25 @@ async function startServer() {
   });
 
   app.post("/api/config/smtp", async (req, res) => {
-      const { host, port, user, pass, secure, brevo_api_key } = req.body;
-      console.log("Saving SMTP config for user:", user);
-      try {
-        if (!db) throw new Error("Firebase not initialized.");
-
-        const updateData: any = { host, port, user, secure };
-        // Only update password if it's not the masked one
-        if (pass && pass !== "********") {
-          updateData.pass = pass;
-        }
-        if (brevo_api_key && brevo_api_key !== "********") {
-          updateData.brevo_api_key = brevo_api_key;
-        }
-
-      await db.collection('config').doc('email').set(updateData, { merge: true });
-      console.log("SMTP config saved successfully to Firestore");
+        const { host, port, user, pass, secure, brevo_api_key } = req.body;
+        console.log("Saving SMTP/Brevo config for user:", user);
+        try {
+          if (!db) throw new Error("Firebase not initialized.");
+  
+          const updateData: any = { host, port, user, secure };
+          // Only update Sensitive fields if they are NOT the masked one
+          if (pass && pass !== "********") {
+            updateData.pass = pass;
+          }
+          if (brevo_api_key && brevo_api_key !== "********") {
+            updateData.brevo_api_key = brevo_api_key;
+          }
+  
+          logToFile(`[Config] Attempting to save email config. API Key provided: ${brevo_api_key ? (brevo_api_key === '********' ? 'MASKED' : 'REAL') : 'NONE'}`);
+  
+          await db.collection('config').doc('email').set(updateData, { merge: true });
+          logToFile(`[Config] Email config saved successfully to Firestore. Merged keys: ${JSON.stringify(Object.keys(updateData))}`);
+          console.log("Email config saved successfully to Firestore");
       res.json({ success: true });
     } catch (error: any) {
       console.error("Error saving SMTP config:", error);
