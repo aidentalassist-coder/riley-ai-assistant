@@ -178,33 +178,22 @@ export default function Admin() {
 
   const updateStatus = async (id: string, status: string, rejectionReason?: string) => {
     try {
-      const apt = appointments.find(a => a.id === id);
-      const data: any = { status };
-      if (rejectionReason) data.rejectionReason = rejectionReason;
-      
-      await updateDoc(doc(db, 'appointments', id), data);
-      
-      // Send branded email notification
-      if (apt) {
-        await fetch('/api/send-email', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            to: apt.userEmail,
-            subject: status === 'confirmed' ? 'Appointment Confirmed - Wellness Partners' : 'Appointment Update - Wellness Partners',
-            type: status,
-            data: { 
-              reason: apt.reason, 
-              date: apt.date, 
-              time: apt.time,
-              rejectionReason: rejectionReason
-            }
-          })
-        });
+      const resp = await fetch('/api/appointments/update-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          appointmentId: id,
+          status,
+          rejectionReason
+        })
+      });
+
+      if (!resp.ok) {
+        throw new Error('Failed to update status on server');
       }
 
       setRejectModal({ show: false, id: '', reason: '' });
-      showToast(`✓ Appointment ${status} successfully`);
+      showToast(`✓ Appointment ${status} successfully and synced`);
     } catch (error) {
       console.error("Error updating status:", error);
       showToast('⚠ Failed to update appointment status');

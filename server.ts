@@ -180,26 +180,26 @@ async function startServer() {
   });
 
   app.post("/api/config/smtp", async (req, res) => {
-        const { host, port, user, pass, secure, brevo_api_key } = req.body;
-        console.log("Saving SMTP/Brevo config for user:", user);
-        try {
-          if (!db) throw new Error("Firebase not initialized.");
-  
-          const safeUser = (user && !user.includes('smtp-brevo.com')) ? user.trim() : (process.env.VERIFIED_SENDER_EMAIL || '');
-          const updateData: any = { host, port, user: safeUser, secure };
-          // Only update Sensitive fields if they are NOT the masked one
-          if (pass && pass !== "********") {
-            updateData.pass = pass;
-          }
-          if (brevo_api_key && brevo_api_key !== "********") {
-            updateData.brevo_api_key = brevo_api_key;
-          }
-  
-          logToFile(`[Config] Attempting to save email config. API Key provided: ${brevo_api_key ? (brevo_api_key === '********' ? 'MASKED' : 'REAL') : 'NONE'}`);
-  
-          await db.collection('config').doc('email').set(updateData, { merge: true });
-          logToFile(`[Config] Email config saved successfully to Firestore. Merged keys: ${JSON.stringify(Object.keys(updateData))}`);
-          console.log("Email config saved successfully to Firestore");
+    const { host, port, user, pass, secure, brevo_api_key } = req.body;
+    console.log("Saving SMTP/Brevo config for user:", user);
+    try {
+      if (!db) throw new Error("Firebase not initialized.");
+
+      const safeUser = (user && !user.includes('smtp-brevo.com')) ? user.trim() : (process.env.VERIFIED_SENDER_EMAIL || '');
+      const updateData: any = { host, port, user: safeUser, secure };
+      // Only update Sensitive fields if they are NOT the masked one
+      if (pass && pass !== "********") {
+        updateData.pass = pass;
+      }
+      if (brevo_api_key && brevo_api_key !== "********") {
+        updateData.brevo_api_key = brevo_api_key;
+      }
+
+      logToFile(`[Config] Attempting to save email config. API Key provided: ${brevo_api_key ? (brevo_api_key === '********' ? 'MASKED' : 'REAL') : 'NONE'}`);
+
+      await db.collection('config').doc('email').set(updateData, { merge: true });
+      logToFile(`[Config] Email config saved successfully to Firestore. Merged keys: ${JSON.stringify(Object.keys(updateData))}`);
+      console.log("Email config saved successfully to Firestore");
       res.json({ success: true });
     } catch (error: any) {
       console.error("Error saving SMTP config:", error);
@@ -215,7 +215,7 @@ async function startServer() {
       if (!db) throw new Error("Firebase not initialized.");
       const emailSnap = await db.collection('config').doc('email').get();
       const emailConfig = emailSnap.exists ? emailSnap.data() : null;
-      
+
       if (emailConfig) {
         logToFile(`[Email Debug] Firestore Data Keys: ${JSON.stringify(Object.keys(emailConfig))}`);
       } else {
@@ -223,13 +223,13 @@ async function startServer() {
       }
 
       // Prioritize Firestore but fallback to Env if Firestore is empty/missing
-      const apiKey = (emailConfig?.brevo_api_key && emailConfig.brevo_api_key !== "********") 
-        ? emailConfig.brevo_api_key 
+      const apiKey = (emailConfig?.brevo_api_key && emailConfig.brevo_api_key !== "********")
+        ? emailConfig.brevo_api_key
         : process.env.BREVO_API_KEY;
 
       const rawEmail = (emailConfig?.user || process.env.SMTP_USER || '').trim();
-      const fromEmail = rawEmail.includes('smtp-brevo.com') 
-        ? (process.env.VERIFIED_SENDER_EMAIL || '') 
+      const fromEmail = rawEmail.includes('smtp-brevo.com')
+        ? (process.env.VERIFIED_SENDER_EMAIL || '')
         : rawEmail;
 
       logToFile(`[Email] Config Source: ${emailConfig?.brevo_api_key ? 'Firestore' : 'Environment'}. Key starts with: ${apiKey ? apiKey.substring(0, 10) : 'NULL'}...`);
@@ -243,7 +243,7 @@ async function startServer() {
 
       // Construct recipients
       const recipients: any[] = [{ email: targetEmail }];
-      
+
       // Construct payload for Brevo
       const brevoPayload: any = {
         sender: { name: "Wellness Partners", email: fromEmail },
@@ -269,7 +269,7 @@ async function startServer() {
       if (!response.ok) {
         const err = await response.json() as any;
         logToFile(`[Email Error] Brevo API error (${response.status}): ${JSON.stringify(err)}`);
-        
+
         await db.collection('config').doc('email').set({
           last_status: 'error',
           last_error: err?.message || `Brevo API error: ${response.status}`,
@@ -282,7 +282,7 @@ async function startServer() {
       const result = await response.json() as any;
       logToFile(`[Email] Sent via Brevo API: ${result.messageId}`);
       console.log(`[Email] Sent via Brevo API: ${result.messageId}`);
-      
+
       await db.collection('config').doc('email').set({
         last_status: 'success',
         last_message_id: result.messageId,
@@ -321,9 +321,9 @@ async function startServer() {
           if (!fromEmail) fromEmail = data.user;
         }
       }
-      
+
       if ((!apiKey || apiKey === "********")) apiKey = process.env.BREVO_API_KEY;
-      
+
       if (!apiKey || apiKey === "********") throw new Error("Brevo API key not found or still masked.");
       if (!fromEmail) throw new Error("Sender email (user) not found.");
 
@@ -557,7 +557,7 @@ async function startServer() {
         integrations.push(
           sheets.spreadsheets.values.append({
             spreadsheetId: googleConfig.sheet_id,
-            range: 'Sheet1!A:H',
+            range: 'Sheet1!A:I',
             valueInputOption: 'USER_ENTERED',
             requestBody: {
               values: [[
@@ -568,7 +568,8 @@ async function startServer() {
                 formattedDate,
                 formattedTime,
                 `Firebase ID: ${appointmentId}`,
-                DateTime.now().setZone(timezone).toFormat("yyyy-MM-dd HH:mm:ss")
+                DateTime.now().setZone(timezone).toFormat("yyyy-MM-dd HH:mm:ss"),
+                'pending' // Column I: Status
               ]]
             }
           }).catch(e => console.error("Google Sheets Sync Failed:", e))
@@ -601,7 +602,7 @@ async function startServer() {
       try {
         await sendEmail({
           to: userEmail,
-          adminNotify: true, 
+          adminNotify: true,
           subject: 'Appointment Requested - Wellness Partners',
           type: 'pending',
           data: { reason, date, time, userName, userEmail }
@@ -619,6 +620,77 @@ async function startServer() {
     }
   });
 
+  app.post("/api/appointments/update-status", async (req, res) => {
+    const { appointmentId, status, rejectionReason } = req.body;
+    if (!db) return res.status(500).json({ error: "Firebase not initialized" });
+
+    try {
+      logToFile(`[Admin] Updating status for appointment ${appointmentId} to ${status}`);
+      
+      // 1. Update Firestore
+      const aptRef = db.collection('appointments').doc(appointmentId);
+      const aptSnap = await aptRef.get();
+      if (!aptSnap.exists) return res.status(404).json({ error: "Appointment not found" });
+      const aptData = aptSnap.data();
+
+      const updateData: any = { status };
+      if (rejectionReason) updateData.rejectionReason = rejectionReason;
+      await aptRef.update(updateData);
+
+      // 2. Sync with Google Sheets
+      const authClient = await getGoogleAuthClient();
+      const configSnap = await db.collection('settings').doc('google_config').get();
+      const googleConfig = configSnap.exists ? configSnap.data() : {};
+
+      if (authClient && googleConfig.sheet_id) {
+        try {
+          const sheets = google.sheets({ version: 'v4', auth: authClient });
+          // Find the row with our Firebase ID
+          const response = await sheets.spreadsheets.values.get({
+            spreadsheetId: googleConfig.sheet_id,
+            range: 'Sheet1!G:G' // Look in Column G (Firebase ID)
+          });
+
+          const rows = response.data.values;
+          if (rows) {
+            const rowIndex = rows.findIndex(r => r[0] === `Firebase ID: ${appointmentId}`);
+            if (rowIndex !== -1) {
+              // Update just the Status (Column I) of that row.
+              // rowIndex is 0-based, Sheets is 1-based.
+              await sheets.spreadsheets.values.update({
+                spreadsheetId: googleConfig.sheet_id,
+                range: `Sheet1!I${rowIndex + 1}`,
+                valueInputOption: 'USER_ENTERED',
+                requestBody: { values: [[status]] }
+              });
+              logToFile(`[Admin] Updated Google Sheet row ${rowIndex + 1} to ${status}`);
+            }
+          }
+        } catch (sheetError: any) {
+          logToFile(`[Admin] Google Sheet Sync Failed: ${sheetError.message}`);
+        }
+      }
+
+      // 4. Send Confirmation/Rejection Email
+      await sendEmail({
+        to: aptData.userEmail,
+        subject: status === 'confirmed' ? 'Appointment Confirmed - Wellness Partners' : 'Appointment Update - Wellness Partners',
+        type: status,
+        data: { 
+          reason: aptData.reason, 
+          date: aptData.date, 
+          time: aptData.time,
+          rejectionReason: rejectionReason
+        }
+      });
+
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Update Status Error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   // --- Styled Email Template Helper ---
   const getEmailTemplate = (type: 'pending' | 'confirmed' | 'rejected', data: any) => {
     const accentColor = '#aaff00'; // Lime from app
@@ -626,7 +698,7 @@ async function startServer() {
     const cardColor = '#1a1a1c';
 
     const statusLabels = {
-      pending: { title: 'Request Received', subtitle: 'Your appointment request is being reviewed.', color: '#fbbf24' },
+      pending: { title: 'Request Received', subtitle: 'Your request has been received. We will be sending you a confirmation email soon.', color: '#fbbf24' },
       confirmed: { title: 'Booking Confirmed', subtitle: 'Great news! Your session is officially scheduled.', color: accentColor },
       rejected: { title: 'Update on Request', subtitle: 'We were unable to confirm your booking.', color: '#f87171' }
     };
@@ -694,7 +766,7 @@ async function startServer() {
   // --- AI Chat Proxy ---
   app.post('/api/chat', async (req, res) => {
     const { messages, tools, tool_choice, stream } = req.body;
-    
+
     // Clean messages to remove unsupported properties like 'timestamp'
     const cleanMessages = messages.map((m: any) => {
       const cleaned: any = { role: m.role, content: m.content };
@@ -790,7 +862,7 @@ async function startServer() {
       } else if (provider === 'groq') {
         // --- Groq Logic (OpenAI Compatible) ---
         if (!key) throw new Error("Groq API Key is missing");
-        
+
         const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
           headers: {
