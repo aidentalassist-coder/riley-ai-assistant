@@ -557,7 +557,7 @@ async function startServer() {
         integrations.push(
           sheets.spreadsheets.values.append({
             spreadsheetId: googleConfig.sheet_id,
-            range: 'Sheet1!A:I',
+            range: 'Sheet1!A:J',
             valueInputOption: 'USER_ENTERED',
             requestBody: {
               values: [[
@@ -569,7 +569,8 @@ async function startServer() {
                 formattedTime,
                 `Firebase ID: ${appointmentId}`,
                 DateTime.now().setZone(timezone).toFormat("yyyy-MM-dd HH:mm:ss"),
-                'pending' // Column I: Status
+                'pending', // Column I: Status
+                appointmentId // Column J: Raw ID for Sync
               ]]
             }
           }).catch(e => console.error("Google Sheets Sync Failed:", e))
@@ -650,14 +651,15 @@ async function startServer() {
           
           const response = await sheets.spreadsheets.values.get({
             spreadsheetId: googleConfig.sheet_id,
-            range: 'Sheet1!G:G' 
+            range: 'Sheet1!G:J' // Search from G across to J (Raw ID)
           });
 
           const rows = response.data.values;
           if (rows) {
             const rowIndex = rows.findIndex(r => {
-              const val = String(r[0] || '').trim();
-              return val === `Firebase ID: ${appointmentId}` || val === appointmentId;
+              const colG = String(r[0] || '').trim();
+              const colJ = String(r[3] || '').trim(); // J is the 4th column in G:J (G, H, I, J)
+              return colG === `Firebase ID: ${appointmentId}` || colG === appointmentId || colJ === appointmentId;
             });
 
             if (rowIndex !== -1) {
@@ -701,7 +703,10 @@ async function startServer() {
   });
 
   app.post("/api/google/webhook", async (req, res) => {
-    const { appointmentId, status, rejectionReason } = req.body;
+    const { appointmentId, rejectionReason } = req.body;
+    let { status } = req.body;
+    if (status) status = status.toString().trim().toLowerCase();
+
     if (!db) return res.status(500).json({ error: "Firebase not initialized" });
 
     try {
