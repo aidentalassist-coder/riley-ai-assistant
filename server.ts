@@ -51,6 +51,20 @@ try {
     });
 
     db = admin.firestore();
+
+    db.collection('config').doc('email').get().then((snap: any) => {
+      if (snap.exists) {
+        const d = snap.data();
+        if (d?.user?.includes('smtp-brevo.com')) {
+          logToFile(`[Startup] Fixing bad sender: ${d.user}`);
+          db.collection('config').doc('email').set(
+            { user: process.env.VERIFIED_SENDER_EMAIL || '' },
+            { merge: true }
+          );
+        }
+      }
+    }).catch((e: any) => logToFile(`[Startup] Self-heal error: ${e.message}`));
+
     logToFile("Firebase Admin initialized successfully.");
   }
 } catch (error: any) {
@@ -171,7 +185,8 @@ async function startServer() {
         try {
           if (!db) throw new Error("Firebase not initialized.");
   
-          const updateData: any = { host, port, user, secure };
+          const safeUser = (user && !user.includes('smtp-brevo.com')) ? user.trim() : (process.env.VERIFIED_SENDER_EMAIL || '');
+          const updateData: any = { host, port, user: safeUser, secure };
           // Only update Sensitive fields if they are NOT the masked one
           if (pass && pass !== "********") {
             updateData.pass = pass;
@@ -193,8 +208,9 @@ async function startServer() {
   });
 
   // --- Internal Email Helper ---
-  const sendEmail = async ({ to, subject, text, type, data }: any) => {
-    logToFile(`[Email] Attempting to send ${type} email to ${to}...`);
+  const sendEmail = async ({ to, subject, text, type, data, adminNotify = false }: any) => {
+    const targetEmail = to?.trim();
+    logToFile(`[Email] Attempting to send ${type} email to ${targetEmail}...`);
     try {
       if (!db) throw new Error("Firebase not initialized.");
       const emailSnap = await db.collection('config').doc('email').get();
@@ -211,16 +227,35 @@ async function startServer() {
         ? emailConfig.brevo_api_key 
         : process.env.BREVO_API_KEY;
 
-      const fromEmail = emailConfig?.user || process.env.SMTP_USER;
+      const rawEmail = (emailConfig?.user || process.env.SMTP_USER || '').trim();
+      const fromEmail = rawEmail.includes('smtp-brevo.com') 
+        ? (process.env.VERIFIED_SENDER_EMAIL || '') 
+        : rawEmail;
 
       logToFile(`[Email] Config Source: ${emailConfig?.brevo_api_key ? 'Firestore' : 'Environment'}. Key starts with: ${apiKey ? apiKey.substring(0, 10) : 'NULL'}...`);
 
       if (!apiKey) throw new Error("Brevo API key missing. Set BREVO_API_KEY in env or Admin Panel.");
       if (!fromEmail) throw new Error("Sender email missing.");
 
-      logToFile(`[Email] Sending from: ${fromEmail} to: ${to} using key: ${apiKey.substring(0, 10)}...`);
+      logToFile(`[Email] Sending from: ${fromEmail} to: ${targetEmail} (Admin Notify: ${adminNotify})`);
 
       const emailHtml = type ? getEmailTemplate(type, data) : undefined;
+
+      // Construct recipients
+      const recipients: any[] = [{ email: targetEmail }];
+      
+      // Construct payload for Brevo
+      const brevoPayload: any = {
+        sender: { name: "Wellness Partners", email: fromEmail },
+        to: recipients,
+        subject: subject || "Appointment Update",
+        htmlContent: emailHtml || `<p>${text || ''}</p>`
+      };
+
+      // Add BCC to admin if requested
+      if (adminNotify && fromEmail.includes('@') && fromEmail !== targetEmail) {
+        brevoPayload.bcc = [{ email: fromEmail }];
+      }
 
       const response = await fetch("https://api.brevo.com/v3/smtp/email", {
         method: "POST",
@@ -228,12 +263,7 @@ async function startServer() {
           "api-key": apiKey,
           "Content-Type": "application/json"
         },
-        body: JSON.stringify({
-          sender: { name: "Wellness Partners", email: fromEmail },
-          to: [{ email: to }],
-          subject: subject || "Appointment Update",
-          htmlContent: emailHtml || `<p>${text || ''}</p>`
-        })
+        body: JSON.stringify(brevoPayload)
       });
 
       if (!response.ok) {
@@ -571,9 +601,10 @@ async function startServer() {
       try {
         await sendEmail({
           to: userEmail,
+          adminNotify: true, 
           subject: 'Appointment Requested - Wellness Partners',
           type: 'pending',
-          data: { reason, date, time }
+          data: { reason, date, time, userName, userEmail }
         });
       } catch (e: any) {
         logToFile(`[Booking] ERROR: Email trigger failed: ${e.message}`);
