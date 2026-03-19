@@ -645,25 +645,31 @@ async function startServer() {
       if (authClient && googleConfig.sheet_id) {
         try {
           const sheets = google.sheets({ version: 'v4', auth: authClient });
-          // Find the row with our Firebase ID
+          logToFile(`[Admin] Fetching Column G from Sheet: ${googleConfig.sheet_id}`);
+          
           const response = await sheets.spreadsheets.values.get({
             spreadsheetId: googleConfig.sheet_id,
-            range: 'Sheet1!G:G' // Look in Column G (Firebase ID)
+            range: 'Sheet1!G:G' 
           });
 
           const rows = response.data.values;
           if (rows) {
-            const rowIndex = rows.findIndex(r => r[0] === `Firebase ID: ${appointmentId}`);
+            // Robust search: match either "Firebase ID: ID" or just "ID"
+            const rowIndex = rows.findIndex(r => {
+              const val = String(r[0] || '').trim();
+              return val === `Firebase ID: ${appointmentId}` || val === appointmentId;
+            });
+
             if (rowIndex !== -1) {
-              // Update just the Status (Column I) of that row.
-              // rowIndex is 0-based, Sheets is 1-based.
               await sheets.spreadsheets.values.update({
                 spreadsheetId: googleConfig.sheet_id,
                 range: `Sheet1!I${rowIndex + 1}`,
                 valueInputOption: 'USER_ENTERED',
                 requestBody: { values: [[status]] }
               });
-              logToFile(`[Admin] Updated Google Sheet row ${rowIndex + 1} to ${status}`);
+              logToFile(`[Admin] Updated Google Sheet row ${rowIndex + 1} with status: ${status}`);
+            } else {
+              logToFile(`[Admin] WARNING: Appointment ID ${appointmentId} not found in Column G of Sheet.`);
             }
           }
         } catch (sheetError: any) {
@@ -672,10 +678,12 @@ async function startServer() {
       }
 
       // 4. Send Confirmation/Rejection Email
+      logToFile(`[Admin] Sending ${status} email to: ${aptData.userEmail}`);
       await sendEmail({
         to: aptData.userEmail,
+        adminNotify: true, // BCC admin on status changes too
         subject: status === 'confirmed' ? 'Appointment Confirmed - Wellness Partners' : 'Appointment Update - Wellness Partners',
-        type: status,
+        type: status as 'confirmed' | 'rejected',
         data: { 
           reason: aptData.reason, 
           date: aptData.date, 
@@ -683,6 +691,7 @@ async function startServer() {
           rejectionReason: rejectionReason
         }
       });
+      logToFile(`[Admin] Status update workflow completed for ${appointmentId}`);
 
       res.json({ success: true });
     } catch (error: any) {
