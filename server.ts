@@ -636,6 +636,7 @@ async function startServer() {
       const updateData: any = { status };
       if (rejectionReason) updateData.rejectionReason = rejectionReason;
       await aptRef.update(updateData);
+      logToFile(`[Admin] Firestore updated for ${appointmentId}`);
 
       // 2. Sync with Google Sheets
       const authClient = await getGoogleAuthClient();
@@ -654,7 +655,6 @@ async function startServer() {
 
           const rows = response.data.values;
           if (rows) {
-            // Robust search: match either "Firebase ID: ID" or just "ID"
             const rowIndex = rows.findIndex(r => {
               const val = String(r[0] || '').trim();
               return val === `Firebase ID: ${appointmentId}` || val === appointmentId;
@@ -681,7 +681,7 @@ async function startServer() {
       logToFile(`[Admin] Sending ${status} email to: ${aptData.userEmail}`);
       await sendEmail({
         to: aptData.userEmail,
-        adminNotify: true, // BCC admin on status changes too
+        adminNotify: true, 
         subject: status === 'confirmed' ? 'Appointment Confirmed - Wellness Partners' : 'Appointment Update - Wellness Partners',
         type: status as 'confirmed' | 'rejected',
         data: { 
@@ -696,6 +696,55 @@ async function startServer() {
       res.json({ success: true });
     } catch (error: any) {
       console.error("Update Status Error:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  app.post("/api/google/webhook", async (req, res) => {
+    const { appointmentId, status, rejectionReason } = req.body;
+    if (!db) return res.status(500).json({ error: "Firebase not initialized" });
+
+    try {
+      logToFile(`[Webhook] Incoming update from Google Sheet for ${appointmentId} to ${status}`);
+      
+      const aptRef = db.collection('appointments').doc(appointmentId);
+      const aptSnap = await aptRef.get();
+      if (!aptSnap.exists) {
+        logToFile(`[Webhook] ERROR: Appointment ${appointmentId} not found in Firestore.`);
+        return res.status(404).json({ error: "Appointment not found" });
+      }
+      const aptData = aptSnap.data();
+
+      // Only update if status actually changed to avoid email loops
+      if (aptData.status === status) {
+        logToFile(`[Webhook] Status already '${status}' in Firestore. Skipping to prevent loop.`);
+        return res.json({ success: true, message: "Status already up to date" });
+      }
+
+      await aptRef.update({ 
+        status, 
+        rejectionReason: rejectionReason || null,
+        updatedAt: new Date().toISOString()
+      });
+
+      // Trigger Email
+      await sendEmail({
+        to: aptData.userEmail,
+        adminNotify: true,
+        subject: status === 'confirmed' ? 'Appointment Confirmed - Wellness Partners' : 'Appointment Update - Wellness Partners',
+        type: status as 'confirmed' | 'rejected',
+        data: { 
+          reason: aptData.reason, 
+          date: aptData.date, 
+          time: aptData.time,
+          rejectionReason: rejectionReason
+        }
+      });
+
+      logToFile(`[Webhook] Successfully synced ${appointmentId} from Sheet to Firestore & Email SENT.`);
+      res.json({ success: true });
+    } catch (error: any) {
+      logToFile(`[Webhook Error] ${error.message}`);
       res.status(500).json({ error: error.message });
     }
   });
