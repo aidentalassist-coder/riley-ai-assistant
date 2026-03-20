@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Activity, Settings, Link, Mail, Database, BookOpen, Trash2, LogOut, 
@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { db, auth } from '../firebase';
 import { doc, getDoc, setDoc, collection, getDocs, addDoc, deleteDoc, onSnapshot, updateDoc } from 'firebase/firestore';
 import { updateProfile } from 'firebase/auth';
+import SearchFilterSort from '../components/SearchFilterSort';
 
 export default function Admin() {
   const navigate = useNavigate();
@@ -46,6 +47,73 @@ export default function Admin() {
   const [isSaving, setIsSaving] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
+
+  // Search/Filter/Sort states for different tabs
+  const [aptSearch, setAptSearch] = useState('');
+  const [aptSortBy, setAptSortBy] = useState('date');
+  const [aptSortOrder, setAptSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  const [sessionSearch, setSessionSearch] = useState('');
+  const [sessionSortBy, setSessionSortBy] = useState('date');
+  const [sessionSortOrder, setSessionSortOrder] = useState<'asc' | 'desc'>('desc');
+
+  const [kbSearch, setKbSearch] = useState('');
+  const [kbSortBy, setKbSortBy] = useState('title');
+  const [kbSortOrder, setKbSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  const [exSearch, setExSearch] = useState('');
+  const [exSortBy, setExSortBy] = useState('userSays');
+  const [exSortOrder, setExSortOrder] = useState<'asc' | 'desc'>('asc');
+
+  const filteredAppointments = useMemo(() => {
+    return appointments
+      .filter(apt => {
+        const matchesSearch = apt.reason?.toLowerCase().includes(aptSearch.toLowerCase()) || 
+                             apt.userName?.toLowerCase().includes(aptSearch.toLowerCase()) || 
+                             apt.userEmail?.toLowerCase().includes(aptSearch.toLowerCase());
+        const matchesStatus = filter === 'all' ? apt.status !== 'rejected' : apt.status === 'rejected';
+        return matchesSearch && matchesStatus;
+      })
+      .sort((a, b) => {
+        let comp = 0;
+        if (aptSortBy === 'date') comp = new Date(`${a.date} ${a.time}`).getTime() - new Date(`${b.date} ${b.time}`).getTime();
+        else if (aptSortBy === 'registered') comp = new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+        else if (aptSortBy === 'userName') comp = (a.userName || '').localeCompare(b.userName || '');
+        return aptSortOrder === 'desc' ? -comp : comp;
+      });
+  }, [appointments, aptSearch, filter, aptSortBy, aptSortOrder]);
+
+  const filteredSessions = useMemo(() => {
+    return sessions
+      .filter(s => {
+        const lastMsg = s.messages && s.messages.length > 0 ? s.messages[s.messages.length - 1].content.toLowerCase() : '';
+        return s.type?.toLowerCase().includes(sessionSearch.toLowerCase()) || lastMsg.includes(sessionSearch.toLowerCase());
+      })
+      .sort((a, b) => {
+        let comp = 0;
+        if (sessionSortBy === 'date') comp = new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
+        else if (sessionSortBy === 'duration') comp = (a.duration || 0) - (b.duration || 0);
+        return sessionSortOrder === 'desc' ? -comp : comp;
+      });
+  }, [sessions, sessionSearch, sessionSortBy, sessionSortOrder]);
+
+  const filteredKB = useMemo(() => {
+    return knowledgeBase
+      .filter(k => k.title?.toLowerCase().includes(kbSearch.toLowerCase()) || k.content?.toLowerCase().includes(kbSearch.toLowerCase()))
+      .sort((a, b) => {
+        let comp = (a[kbSortBy] || '').localeCompare(b[kbSortBy] || '');
+        return kbSortOrder === 'desc' ? -comp : comp;
+      });
+  }, [knowledgeBase, kbSearch, kbSortBy, kbSortOrder]);
+
+  const filteredExamples = useMemo(() => {
+    return examples
+      .filter(e => e.userSays?.toLowerCase().includes(exSearch.toLowerCase()) || e.rileyResponds?.toLowerCase().includes(exSearch.toLowerCase()))
+      .sort((a, b) => {
+        let comp = (a[exSortBy] || '').localeCompare(b[exSortBy] || '');
+        return exSortOrder === 'desc' ? -comp : comp;
+      });
+  }, [examples, exSearch, exSortBy, exSortOrder]);
 
   useEffect(() => {
     const handleResize = () => setIsMobile(window.innerWidth < 768);
@@ -616,11 +684,22 @@ export default function Admin() {
             
             <div className="glass-card" style={{ padding: '24px' }}>
               <div className="flex-between" style={{ marginBottom: '24px' }}>
-                <h2 style={{ fontSize: '1.2rem' }}>Recent Session Logs</h2>
+                <h2 style={{ fontSize: '1.2rem' }}>Session Logs</h2>
                 <button onClick={exportSessions} className="pill-btn ghost" style={{ padding: '8px 16px', fontSize: '0.85rem' }}>
                   <Download size={16} /> Export JSON
                 </button>
               </div>
+
+              <SearchFilterSort 
+                onSearch={setSessionSearch}
+                onSort={(s, o) => { setSessionSortBy(s); setSessionSortOrder(o); }}
+                sortOptions={[
+                  { label: 'Date', value: 'date' },
+                  { label: 'Duration', value: 'duration' }
+                ]}
+                placeholder="Search sessions..."
+              />
+
               <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--glass-border)', color: 'var(--text-muted)' }}>
@@ -631,7 +710,7 @@ export default function Admin() {
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.slice(0, 5).map(s => (
+                  {filteredSessions.map(s => (
                     <tr key={s.id} style={{ borderBottom: '1px solid rgba(255,255,255,0.02)' }}>
                       <td style={{ padding: '16px 0' }}>{new Date(s.startTime).toLocaleString()}</td>
                       <td>
@@ -643,6 +722,11 @@ export default function Admin() {
                       <td>{s.messages?.length || 0}</td>
                     </tr>
                   ))}
+                  {filteredSessions.length === 0 && (
+                    <tr>
+                      <td colSpan={4} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>No sessions found.</td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -653,25 +737,26 @@ export default function Admin() {
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem', marginBottom: '32px' }}>Appointments</h1>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
-              <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--glass-border)', paddingBottom: '16px' }}>
-                <button 
-                  onClick={() => setFilter('all')} 
-                  className={`pill-btn ${filter === 'all' ? '' : 'ghost'}`}
-                  style={{ padding: '8px 16px', fontSize: '0.85rem' }}
-                >
-                  Active
-                </button>
-                <button 
-                  onClick={() => setFilter('rejected')} 
-                  className={`pill-btn ${filter === 'rejected' ? '' : 'ghost'}`}
-                  style={{ padding: '8px 16px', fontSize: '0.85rem' }}
-                >
-                  Rejected
-                </button>
-              </div>
+              
+              <SearchFilterSort 
+                onSearch={setAptSearch}
+                onFilter={(f) => setFilter(f)}
+                onSort={(s, o) => { setAptSortBy(s); setAptSortOrder(o); }}
+                currentFilter={filter}
+                filterOptions={[
+                  { label: 'Active', value: 'all' },
+                  { label: 'Rejected', value: 'rejected' }
+                ]}
+                sortOptions={[
+                  { label: 'Date', value: 'date' },
+                  { label: 'Registered', value: 'registered' },
+                  { label: 'User Name', value: 'userName' }
+                ]}
+                placeholder="Search by reason, name or email..."
+              />
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                {appointments.filter(a => filter === 'all' ? a.status !== 'rejected' : a.status === 'rejected').map(apt => (
+                {filteredAppointments.map(apt => (
                   <div key={apt.id} className="glass-card" style={{ padding: '24px' }}>
                     <div className="flex-between" style={{ marginBottom: '16px' }}>
                       <div>
@@ -718,7 +803,7 @@ export default function Admin() {
                     )}
                   </div>
                 ))}
-                {appointments.filter(a => filter === 'all' ? a.status !== 'rejected' : a.status === 'rejected').length === 0 && (
+                {filteredAppointments.length === 0 && (
                   <div className="glass-card" style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
                     No {filter === 'rejected' ? 'rejected' : 'active'} appointments found.
                   </div>
@@ -1155,9 +1240,19 @@ export default function Admin() {
               <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem' }}>Knowledge Base</h1>
               <button onClick={addKnowledge} className="pill-btn" style={{ width: isMobile ? '100%' : 'auto' }}><Plus size={18} /> Add Entry</button>
             </div>
+
+            <SearchFilterSort 
+              onSearch={setKbSearch}
+              onSort={(s, o) => { setKbSortBy(s); setKbSortOrder(o); }}
+              sortOptions={[
+                { label: 'Title', value: 'title' },
+                { label: 'Content', value: 'content' }
+              ]}
+              placeholder="Search knowledge..."
+            />
             
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {knowledgeBase.map((entry, i) => (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '24px' }}>
+              {filteredKB.map((entry) => (
                 <div key={entry.id} className="glass-card" style={{ padding: '24px' }}>
                   <div className="flex-between" style={{ marginBottom: '16px' }}>
                     <input 
@@ -1165,9 +1260,11 @@ export default function Admin() {
                       value={entry.title}
                       onChange={(e) => {
                         const newKb = [...knowledgeBase];
-                        newKb[i].title = e.target.value;
+                        const idx = newKb.findIndex(k => k.id === entry.id);
+                        if (idx === -1) return;
+                        newKb[idx].title = e.target.value;
                         setKnowledgeBase(newKb);
-                        setDoc(doc(db, 'config', 'riley', 'knowledgeBase', entry.id), newKb[i]);
+                        setDoc(doc(db, 'config', 'riley', 'knowledgeBase', entry.id), newKb[idx]);
                       }}
                       style={{ fontSize: '1.1rem', fontWeight: 600, background: 'transparent', border: 'none', padding: 0, width: '80%' }}
                     />
@@ -1177,14 +1274,19 @@ export default function Admin() {
                     value={entry.content}
                     onChange={(e) => {
                       const newKb = [...knowledgeBase];
-                      newKb[i].content = e.target.value;
+                      const idx = newKb.findIndex(k => k.id === entry.id);
+                      if (idx === -1) return;
+                      newKb[idx].content = e.target.value;
                       setKnowledgeBase(newKb);
-                      setDoc(doc(db, 'config', 'riley', 'knowledgeBase', entry.id), newKb[i]);
+                      setDoc(doc(db, 'config', 'riley', 'knowledgeBase', entry.id), newKb[idx]);
                     }}
                     style={{ width: '100%', minHeight: '100px' }}
                   />
                 </div>
               ))}
+              {filteredKB.length === 0 && (
+                <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>No entries found.</div>
+              )}
             </div>
           </motion.div>
         )}
@@ -1195,9 +1297,19 @@ export default function Admin() {
               <h1 style={{ fontSize: isMobile ? '1.5rem' : '2rem' }}>Example Q&A Pairs</h1>
               <button onClick={addExample} className="pill-btn" style={{ width: isMobile ? '100%' : 'auto' }}><Plus size={18} /> Add Pair</button>
             </div>
+
+            <SearchFilterSort 
+              onSearch={setExSearch}
+              onSort={(s, o) => { setExSortBy(s); setExSortOrder(o); }}
+              sortOptions={[
+                { label: 'User Says', value: 'userSays' },
+                { label: 'Riley Responds', value: 'rileyResponds' }
+              ]}
+              placeholder="Search examples..."
+            />
             
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {examples.map((ex, i) => (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '24px' }}>
+              {filteredExamples.map((ex) => (
                 <div key={ex.id} className="glass-card" style={{ padding: '24px', display: 'flex', gap: '16px', alignItems: 'flex-start' }}>
                   <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
                     <div>
@@ -1207,9 +1319,11 @@ export default function Admin() {
                         value={ex.userSays}
                         onChange={(e) => {
                           const newEx = [...examples];
-                          newEx[i].userSays = e.target.value;
+                          const idx = newEx.findIndex(item => item.id === ex.id);
+                          if (idx === -1) return;
+                          newEx[idx].userSays = e.target.value;
                           setExamples(newEx);
-                          setDoc(doc(db, 'config', 'riley', 'examples', ex.id), newEx[i]);
+                          setDoc(doc(db, 'config', 'riley', 'examples', ex.id), newEx[idx]);
                         }}
                         style={{ width: '100%' }}
                       />
@@ -1220,9 +1334,11 @@ export default function Admin() {
                         value={ex.rileyResponds}
                         onChange={(e) => {
                           const newEx = [...examples];
-                          newEx[i].rileyResponds = e.target.value;
+                          const idx = newEx.findIndex(item => item.id === ex.id);
+                          if (idx === -1) return;
+                          newEx[idx].rileyResponds = e.target.value;
                           setExamples(newEx);
-                          setDoc(doc(db, 'config', 'riley', 'examples', ex.id), newEx[i]);
+                          setDoc(doc(db, 'config', 'riley', 'examples', ex.id), newEx[idx]);
                         }}
                         style={{ width: '100%', minHeight: '80px' }}
                       />
@@ -1231,6 +1347,9 @@ export default function Admin() {
                   <button onClick={() => deleteExample(ex.id)} style={{ color: 'var(--error)', padding: '8px' }}><Trash2 size={20} /></button>
                 </div>
               ))}
+              {filteredExamples.length === 0 && (
+                <div style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>No pairs found.</div>
+              )}
             </div>
           </motion.div>
         )}

@@ -1,18 +1,23 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Mic, MessageSquare, Download, Trash2, Eye, Clock } from 'lucide-react';
 import { motion } from 'motion/react';
 import { db, auth } from '../firebase';
-import { collection, query, where, orderBy, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
+import SearchFilterSort from '../components/SearchFilterSort';
 
 export default function History() {
   const navigate = useNavigate();
   const [sessions, setSessions] = useState<any[]>([]);
   const [filter, setFilter] = useState('All');
+  
+  // Search/Sort states
+  const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState('date');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
 
   useEffect(() => {
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
-      // Determine the ID to filter by
       const filterId = user?.uid;
 
       if (filterId) {
@@ -23,7 +28,6 @@ export default function History() {
         
         const unsubscribe = onSnapshot(q, (snapshot) => {
           const fetchedSessions = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
-          fetchedSessions.sort((a, b) => new Date(b.startTime || 0).getTime() - new Date(a.startTime || 0).getTime());
           setSessions(fetchedSessions);
         });
         return () => unsubscribe();
@@ -33,14 +37,39 @@ export default function History() {
     });
 
     return () => unsubscribeAuth();
-  }, []);
+  }, [navigate]);
 
-  const filteredSessions = sessions.filter(s => {
-    if (filter === 'All') return true;
-    if (filter === 'Chats') return s.type === 'chat';
-    if (filter === 'Calls') return s.type === 'call';
-    return true;
-  });
+  const filteredAndSorted = useMemo(() => {
+    return sessions
+      .filter(s => {
+        // Status filter (Existing)
+        const matchesFilter = filter === 'All' || 
+                             (filter === 'Chats' && s.type === 'chat') || 
+                             (filter === 'Calls' && s.type === 'call');
+        
+        // Search filter
+        const searchLower = searchTerm.toLowerCase();
+        const lastMsg = s.messages && s.messages.length > 0 ? s.messages[s.messages.length - 1].content.toLowerCase() : '';
+        const matchesSearch = s.type?.toLowerCase().includes(searchLower) || 
+                             lastMsg.includes(searchLower) ||
+                             (s.startTime && new Date(s.startTime).toLocaleDateString().includes(searchTerm));
+        
+        return matchesFilter && matchesSearch;
+      })
+      .sort((a, b) => {
+        let comparison = 0;
+        if (sortBy === 'date') {
+          comparison = new Date(a.startTime || 0).getTime() - new Date(b.startTime || 0).getTime();
+        } else if (sortBy === 'type') {
+          comparison = (a.type || '').localeCompare(b.type || '');
+        } else if (sortBy === 'duration') {
+          comparison = (a.duration || 0) - (b.duration || 0);
+        } else if (sortBy === 'messages') {
+          comparison = (a.messages?.length || 0) - (b.messages?.length || 0);
+        }
+        return sortOrder === 'desc' ? -comparison : comparison;
+      });
+  }, [sessions, filter, searchTerm, sortBy, sortOrder]);
 
   const handleDelete = async (id: string) => {
     if (window.confirm('Are you sure you want to delete this session?')) {
@@ -77,27 +106,33 @@ export default function History() {
         </div>
       </header>
 
-      <div style={{ display: 'flex', gap: '8px', marginBottom: '24px', overflowX: 'auto', paddingBottom: '8px' }}>
-        {['All', 'Chats', 'Calls'].map(f => (
-          <button 
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`pill-btn ${filter === f ? '' : 'ghost'}`}
-            style={{ padding: '8px 16px', fontSize: '0.9rem' }}
-          >
-            {f}
-          </button>
-        ))}
-      </div>
+      <SearchFilterSort 
+        onSearch={setSearchTerm}
+        onFilter={(f) => setFilter(f === 'all' ? 'All' : f.charAt(0).toUpperCase() + f.slice(1))}
+        onSort={(s, o) => { setSortBy(s); setSortOrder(o); }}
+        currentFilter={filter.toLowerCase()}
+        filterOptions={[
+          { label: 'All', value: 'all' },
+          { label: 'Chats', value: 'chats' },
+          { label: 'Calls', value: 'calls' }
+        ]}
+        sortOptions={[
+          { label: 'Date', value: 'date' },
+          { label: 'Type', value: 'type' },
+          { label: 'Duration', value: 'duration' },
+          { label: 'Messages Count', value: 'messages' }
+        ]}
+        placeholder="Search history content..."
+      />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        {filteredSessions.length === 0 ? (
+        {filteredAndSorted.length === 0 ? (
           <div className="flex-center" style={{ flexDirection: 'column', padding: '60px 20px', color: 'var(--text-muted)' }}>
             <Clock size={48} style={{ marginBottom: '16px', opacity: 0.5 }} />
-            <p>No sessions yet</p>
+            <p>No records found</p>
           </div>
         ) : (
-          filteredSessions.map((session, i) => (
+          filteredAndSorted.map((session, i) => (
             <motion.div 
               key={session.id}
               initial={{ y: 20, opacity: 0 }}
@@ -122,7 +157,7 @@ export default function History() {
                 <div style={{ flex: 1 }}>
                   <h4 style={{ fontWeight: 600, marginBottom: '4px' }}>{session.type === 'call' ? 'Voice Call' : 'Chat Session'}</h4>
                   <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                    {session.messages[session.messages.length - 1]?.content || 'No messages'}
+                    {session.messages && session.messages.length > 0 ? session.messages[session.messages.length - 1].content : 'No messages'}
                   </p>
                 </div>
               </div>
@@ -188,5 +223,3 @@ export default function History() {
     </div>
   );
 }
-
-

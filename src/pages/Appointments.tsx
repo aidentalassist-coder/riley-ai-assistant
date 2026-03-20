@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, Clock, Plus } from 'lucide-react';
-import { motion } from 'motion/react';
-import { collection, addDoc, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { motion, AnimatePresence } from 'motion/react';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
 import { db, auth } from '../firebase';
 import BottomNav from '../components/BottomNav';
+import SearchFilterSort from '../components/SearchFilterSort';
 
 export default function Appointments() {
   const navigate = useNavigate();
@@ -15,10 +16,15 @@ export default function Appointments() {
   const [reason, setReason] = useState('');
   const [isBooking, setIsBooking] = useState(false);
 
+  // Search/Filter/Sort states
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('date');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+
   useEffect(() => {
     let unsubscribeSnap: (() => void) | null = null;
     const unsubscribeAuth = auth.onAuthStateChanged((user) => {
-      // Clean up previous snapshot listener if it exists
       if (unsubscribeSnap) {
         unsubscribeSnap();
         unsubscribeSnap = null;
@@ -37,13 +43,6 @@ export default function Appointments() {
 
       unsubscribeSnap = onSnapshot(q, (snapshot) => {
         const fetchedApts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
-        // Sort by scheduled appointment date descending
-        fetchedApts.sort((a, b) => {
-          const dateA = new Date(`${a.date} ${a.time}`).getTime();
-          const dateB = new Date(`${b.date} ${b.time}`).getTime();
-          if (dateA !== dateB) return dateB - dateA;
-          return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
-        });
         setAppointments(fetchedApts);
       });
     });
@@ -53,6 +52,33 @@ export default function Appointments() {
       if (unsubscribeSnap) unsubscribeSnap();
     };
   }, [navigate]);
+
+  const filteredAndSorted = useMemo(() => {
+    return appointments
+      .filter(apt => {
+        const matchesSearch = 
+          apt.reason?.toLowerCase().includes(searchTerm.toLowerCase()) || 
+          apt.date?.includes(searchTerm) || 
+          apt.status?.toLowerCase().includes(searchTerm.toLowerCase());
+        const matchesStatus = statusFilter === 'all' || apt.status === statusFilter;
+        return matchesSearch && matchesStatus;
+      })
+      .sort((a, b) => {
+        let comparison = 0;
+        if (sortBy === 'date') {
+          const dateA = new Date(`${a.date} ${a.time}`).getTime();
+          const dateB = new Date(`${b.date} ${b.time}`).getTime();
+          comparison = dateA - dateB;
+        } else if (sortBy === 'createdAt') {
+          comparison = new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+        } else if (sortBy === 'reason') {
+          comparison = (a.reason || '').localeCompare(b.reason || '');
+        } else if (sortBy === 'status') {
+          comparison = (a.status || '').localeCompare(b.status || '');
+        }
+        return sortOrder === 'desc' ? -comparison : comparison;
+      });
+  }, [appointments, searchTerm, statusFilter, sortBy, sortOrder]);
 
   const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -162,20 +188,39 @@ export default function Appointments() {
         </motion.form>
       )}
 
+      <SearchFilterSort 
+        onSearch={setSearchTerm}
+        onFilter={setStatusFilter}
+        onSort={(s, o) => { setSortBy(s); setSortOrder(o); }}
+        currentFilter={statusFilter}
+        filterOptions={[
+          { label: 'All', value: 'all' },
+          { label: 'Pending', value: 'pending' },
+          { label: 'Confirmed', value: 'confirmed' },
+          { label: 'Rejected', value: 'rejected' }
+        ]}
+        sortOptions={[
+          { label: 'Appointment Date', value: 'date' },
+          { label: 'Registered Date', value: 'createdAt' },
+          { label: 'Reason', value: 'reason' },
+          { label: 'Status', value: 'status' }
+        ]}
+        placeholder="Search appointments..."
+      />
+
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-        {appointments.length === 0 ? (
+        {filteredAndSorted.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--text-muted)' }}>
             <Calendar size={48} style={{ margin: '0 auto 16px', opacity: 0.5 }} />
-            <p>No appointments yet.</p>
-            <p style={{ fontSize: '0.9rem', marginTop: '8px' }}>Click the + icon to book one.</p>
+            <p>No appointments found matching your criteria.</p>
           </div>
         ) : (
-          appointments.map((apt, i) => (
+          filteredAndSorted.map((apt, i) => (
             <motion.div 
               key={apt.id}
               initial={{ y: 20, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
-              transition={{ delay: i * 0.1 }}
+              transition={{ delay: i * 0.05 }}
               className="glass-card"
               style={{ padding: '20px' }}
             >
