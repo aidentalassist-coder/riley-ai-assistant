@@ -29,7 +29,8 @@ export default function Admin() {
     openrouter_key: '', 
     gemini_key: '', 
     groq_key: '',
-    aiProvider: 'openrouter' 
+    aiProvider: 'openrouter',
+    groqModel: 'llama-3.3-70b-versatile'
   });
   const [knowledgeBase, setKnowledgeBase] = useState<any[]>([]);
   const [examples, setExamples] = useState<any[]>([]);
@@ -507,7 +508,8 @@ export default function Admin() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           provider: config.aiProvider,
-          key: config.aiProvider === 'gemini' ? config.gemini_key : (config.aiProvider === 'groq' ? config.groq_key : config.openrouter_key)
+          key: config.aiProvider === 'gemini' ? config.gemini_key : (config.aiProvider === 'groq' ? config.groq_key : config.openrouter_key),
+          groqModel: config.groqModel
         })
       });
       const data = await res.json();
@@ -936,15 +938,28 @@ export default function Admin() {
                 )}
 
                 {config.aiProvider === 'groq' && (
-                  <div>
-                    <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Groq API Key</label>
-                    <input 
-                      type="password" 
-                      value={config.groq_key || ''}
-                      onChange={(e) => setConfig({...config, groq_key: e.target.value})}
-                      placeholder="gsk_..."
-                      style={{ width: '100%', color: 'var(--accent-primary)' }}
-                    />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Groq Model Selector</label>
+                      <select 
+                        value={config.groqModel || "llama-3.3-70b-versatile"}
+                        onChange={(e) => setConfig({...config, groqModel: e.target.value})}
+                        style={{ width: '100%', color: 'var(--accent-primary)' }}
+                      >
+                        <option value="llama-3.3-70b-versatile">Llama 3.3 70B Versatile (High Performance)</option>
+                        <option value="llama-3.1-8b-instant">Llama 3.1 8B Instant (Higher Rate Limits)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', marginBottom: '8px', color: 'var(--text-muted)' }}>Groq API Key</label>
+                      <input 
+                        type="password" 
+                        value={config.groq_key || ''}
+                        onChange={(e) => setConfig({...config, groq_key: e.target.value})}
+                        placeholder="gsk_..."
+                        style={{ width: '100%', color: 'var(--accent-primary)' }}
+                      />
+                    </div>
                   </div>
                 )}
                 

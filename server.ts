@@ -845,12 +845,14 @@ async function startServer() {
     let provider = 'openrouter';
     let geminiKey = process.env.GEMINI_API_KEY;
 
+    let dbConfig: any = null;
+
     // Fetch config from Firestore
     if (db) {
       try {
         const configSnap = await db.collection('config').doc('riley').get();
         if (configSnap.exists) {
-          const dbConfig = configSnap.data();
+          dbConfig = configSnap.data();
           provider = dbConfig.aiProvider || 'openrouter';
           if (dbConfig.openrouter_key) key = dbConfig.openrouter_key;
           if (dbConfig.gemini_key) geminiKey = dbConfig.gemini_key;
@@ -933,7 +935,7 @@ async function startServer() {
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            model: "llama-3.3-70b-versatile", // High performance default
+            model: dbConfig.groqModel || "llama-3.3-70b-versatile", // Dynamic or High performance default
             messages: cleanMessages,
             tools,
             tool_choice,
@@ -1023,7 +1025,7 @@ async function startServer() {
 
   // --- AI Connectivity Test ---
   app.post('/api/test-ai', async (req, res) => {
-    const { provider, key } = req.body;
+    const { provider, key, groqModel } = req.body;
     if (!key) return res.status(400).json({ success: false, error: "API Key is required for testing." });
 
     try {
@@ -1043,6 +1045,9 @@ async function startServer() {
         }
         res.json({ success: true, model: "Gemini 1.5 Flash" });
       } else if (provider === 'groq') {
+        const configSnap = await db.collection('config').doc('riley').get();
+        const dbConfig = configSnap.exists ? configSnap.data() : {};
+        
         const response = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
           headers: {
@@ -1050,7 +1055,7 @@ async function startServer() {
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            model: "llama-3.3-70b-versatile",
+            model: groqModel || dbConfig.groqModel || "llama-3.3-70b-versatile",
             messages: [{ role: "user", content: "Say OK" }]
           })
         });
